@@ -449,14 +449,17 @@ async function addStickerMetadataBuffer(buffer, packname, publisher) {
   }
 }
 
-async function processSingleMedia(payload, pathname, res) {
-  if (typeof payload.data !== "string" || !payload.data.trim()) {
-    return sendJson(res, 400, { error: "Informe a mídia em base64 no campo data." });
+async function processSingleMedia(payload, pathname, res, inputOverride = null) {
+  let input = inputOverride;
+  if (input === null) {
+    if (typeof payload.data !== "string" || !payload.data.trim()) {
+      return sendJson(res, 400, { error: "Informe a mídia no campo data." });
+    }
+    if (payload.data.length > 16 * 1024 * 1024) {
+      return sendJson(res, 413, { error: "A mídia excede o limite de 12 MiB." });
+    }
+    input = Buffer.from(payload.data, "base64");
   }
-  if (payload.data.length > 16 * 1024 * 1024) {
-    return sendJson(res, 413, { error: "A mídia excede o limite de 12 MiB." });
-  }
-  const input = Buffer.from(payload.data, "base64");
   if (!input.length || input.length > 12 * 1024 * 1024) {
     return sendJson(res, 413, { error: "Mídia vazia ou acima de 12 MiB." });
   }
@@ -588,6 +591,71 @@ async function processSingleMedia(payload, pathname, res) {
   }
 }
 
+
+async function processSingleMediaStream(req, res) {
+  const operations = new Set(["sticker", "toimg", "hd", "upscale", "wedding-card", "thumbnail"]);
+  const operation = String(req.headers["x-media-operation"] || "");
+  if (!operations.has(operation)) {
+    req.resume();
+    return sendJson(res, 400, { error: "Operação de mídia inválida." });
+  }
+
+  const workDir = await mkdtemp(join(tmpdir(), "media-stream-"));
+  const inputPath = join(workDir, "input-media");
+  const maxInputBytes = 12 * 1024 * 1024;
+
+  try {
+    const declaredLength = Number(req.headers["content-length"] || 0);
+    if (declaredLength > maxInputBytes) {
+      req.resume();
+      return sendJson(res, 413, { error: "A mídia excede o limite de 12 MiB." });
+    }
+
+    let receivedBytes = 0;
+    const sizeGuard = new Transform({
+      transform(chunk, encoding, callback) {
+        receivedBytes += chunk.length;
+        if (receivedBytes > maxInputBytes) {
+          const error = new Error("A mídia excede o limite de 12 MiB.");
+          error.statusCode = 413;
+          return callback(error);
+        }
+        callback(null, chunk);
+      }
+    });
+    await pipeline(req, sizeGuard, createWriteStream(inputPath, { flags: "wx" }));
+    if (!receivedBytes) return sendJson(res, 400, { error: "Mídia vazia." });
+
+    const decode = name => {
+      const value = req.headers[name];
+      if (typeof value !== "string" || !value) return "";
+      try { return decodeURIComponent(value).slice(0, 128); }
+      catch { return ""; }
+    };
+    const payload = {
+      animated: req.headers["x-media-animated"] === "1",
+      packname: decode("x-media-packname"),
+      publisher: decode("x-media-publisher"),
+      profile: String(req.headers["x-media-profile"] || "balanced").slice(0, 32),
+      width: Number(req.headers["x-media-width"]) || undefined,
+      height: Number(req.headers["x-media-height"]) || undefined,
+      preserveAspectRatio: req.headers["x-media-preserve-ratio"] !== "0"
+    };
+    const input = await readFile(inputPath);
+    return await processSingleMedia(payload, "/media/" + operation, res, input);
+  } catch (error) {
+    console.error("[MEDIA STREAM] Falha:", error.message);
+    if (!res.headersSent && !res.destroyed) {
+      return sendJson(res, error.statusCode || 502, {
+        error: "Falha ao receber a mídia em stream.",
+        details: String(error.message || "").slice(0, 300)
+      });
+    }
+    if (res.headersSent && !res.destroyed) res.destroy(error);
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
 
 async function processFfmpegUpload(req, res, operation) {
   const workDir = await mkdtemp(join(tmpdir(), "media-ffmpeg-"));
@@ -2031,11 +2099,11 @@ const server = http.createServer(async (req, res) => {
       runtime: "node",
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
-      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
+      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
 
-  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail"].includes(pathname)) {
+  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail", "/media/stream"].includes(pathname)) {
     return sendJson(res, 404, { error: "Rota não encontrada" });
   }
 
@@ -2043,7 +2111,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 401, { error: "X-API-Key inválida ou API_KEY não configurada" });
   }
 
-  if (pathname === "/media/figsom") {
+  if (pathname === "/media/stream") {\n    return processSingleMediaStream(req, res);\n  }\n  if (pathname === "/media/figsom") {
     return processFigSom(req, res);
   }
   if (pathname === "/media/togif" || pathname === "/media/nord") {
