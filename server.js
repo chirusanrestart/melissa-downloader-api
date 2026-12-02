@@ -553,6 +553,114 @@ async function processSingleMedia(payload, pathname, res) {
   }
 }
 
+
+async function processFigSom(req, res) {
+  const workDir = await mkdtemp(join(tmpdir(), "media-figsom-"));
+  const inputPath = join(workDir, "input-video");
+  const stickerPath = join(workDir, "sticker.webp");
+  const audioPath = join(workDir, "audio.ogg");
+  const maxInputBytes = 24 * 1024 * 1024;
+
+  try {
+    const declaredLength = Number(req.headers["content-length"] || 0);
+    if (declaredLength > maxInputBytes) {
+      req.resume();
+      return sendJson(res, 413, { error: "Vídeo excede o limite de 24 MiB." });
+    }
+
+    let receivedBytes = 0;
+    const sizeGuard = new Transform({
+      transform(chunk, encoding, callback) {
+        receivedBytes += chunk.length;
+        if (receivedBytes > maxInputBytes) {
+          const error = new Error("Vídeo excede o limite de 24 MiB.");
+          error.statusCode = 413;
+          return callback(error);
+        }
+        callback(null, chunk);
+      }
+    });
+
+    await pipeline(req, sizeGuard, createWriteStream(inputPath, { flags: "wx" }));
+    if (!receivedBytes) return sendJson(res, 400, { error: "Vídeo vazio." });
+
+    const runFfmpeg = (args, label) => new Promise((resolve, reject) => {
+      const child = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      let settled = false;
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        finish(new Error("Tempo limite excedido ao " + label + "."));
+      }, 90_000);
+      timer.unref?.();
+
+      const finish = error => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        error ? reject(error) : resolve();
+      };
+
+      child.stderr.on("data", chunk => {
+        stderr = (stderr + chunk.toString("utf8")).slice(-2500);
+      });
+      child.once("error", finish);
+      child.once("close", code => {
+        finish(code === 0 ? null : new Error(stderr.trim() || "FFmpeg falhou ao " + label + "."));
+      });
+    });
+
+    await runFfmpeg([
+      "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
+      "-t", "10", "-vf",
+      "fps=10,scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0",
+      "-an", "-loop", "0", "-c:v", "libwebp_anim", "-quality", "65",
+      "-compression_level", "4", stickerPath
+    ], "criar a figurinha animada");
+
+    await runFfmpeg([
+      "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
+      "-t", "5", "-vn", "-ac", "1", "-ar", "48000", "-c:a", "libopus",
+      "-b:a", "32k", "-avoid_negative_ts", "make_zero", audioPath
+    ], "extrair o áudio");
+
+    await addStickerMetadata(stickerPath, "Chiru-san-bot", "Chiru-san-bot");
+
+    const [stickerInfo, audioInfo] = await Promise.all([
+      stat(stickerPath),
+      stat(audioPath)
+    ]);
+    if (!stickerInfo.size || stickerInfo.size > 1024 * 1024) {
+      throw new Error("A figurinha ficou vazia ou ultrapassou 1 MiB.");
+    }
+    if (!audioInfo.size || audioInfo.size > 2 * 1024 * 1024) {
+      throw new Error("O áudio ficou vazio ou ultrapassou 2 MiB.");
+    }
+
+    const [sticker, audio] = await Promise.all([
+      readFile(stickerPath),
+      readFile(audioPath)
+    ]);
+    return sendJson(res, 200, {
+      ok: true,
+      sticker: sticker.toString("base64"),
+      audio: audio.toString("base64"),
+      sticker_bytes: sticker.length,
+      audio_bytes: audio.length
+    });
+  } catch (error) {
+    console.error("[FIGSOM] Falha no processamento:", error.message);
+    if (!res.headersSent && !res.destroyed) {
+      return sendJson(res, error.statusCode || 502, {
+        error: "Falha ao criar a figurinha com som na API.",
+        details: String(error.message || "").slice(0, 350)
+      });
+    }
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 function sendJson(res, status, body) {
   if (res.headersSent || res.destroyed) return;
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -1744,16 +1852,20 @@ const server = http.createServer(async (req, res) => {
       runtime: "node",
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
-      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/toimg", "POST /media/hd", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
+      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
 
-  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd"].includes(pathname)) {
+  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom"].includes(pathname)) {
     return sendJson(res, 404, { error: "Rota não encontrada" });
   }
 
   if (!API_KEY || req.headers["x-api-key"] !== API_KEY) {
     return sendJson(res, 401, { error: "X-API-Key inválida ou API_KEY não configurada" });
+  }
+
+  if (pathname === "/media/figsom") {
+    return processFigSom(req, res);
   }
 
   let payload;
