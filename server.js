@@ -1,7 +1,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { Readable, Transform } from "node:stream";
+import { Readable, Transform, Writable } from "node:stream";
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { mkdtemp, readdir, stat, rm, readFile, writeFile } from "node:fs/promises";
@@ -690,6 +690,44 @@ async function processFfmpegUpload(req, res, operation) {
   }
 }
 
+async function writeBufferToResponse(res, buffer) {
+  if (res.destroyed) throw new Error("Cliente encerrou a conexão.");
+  if (res.write(buffer)) return;
+  await new Promise((resolve, reject) => {
+    const cleanup = () => {
+      res.off("drain", onDrain);
+      res.off("error", onError);
+      res.off("close", onClose);
+    };
+    const onDrain = () => { cleanup(); resolve(); };
+    const onError = error => { cleanup(); reject(error); };
+    const onClose = () => { cleanup(); reject(new Error("Cliente encerrou a conexão.")); };
+    res.once("drain", onDrain);
+    res.once("error", onError);
+    res.once("close", onClose);
+  });
+}
+
+async function streamFileToResponse(filePath, res) {
+  await pipeline(createReadStream(filePath), new Writable({
+    write(chunk, encoding, callback) {
+      if (res.destroyed) return callback(new Error("Cliente encerrou a conexão."));
+      if (res.write(chunk)) return callback();
+      const cleanup = () => {
+        res.off("drain", onDrain);
+        res.off("error", onError);
+        res.off("close", onClose);
+      };
+      const onDrain = () => { cleanup(); callback(); };
+      const onError = error => { cleanup(); callback(error); };
+      const onClose = () => { cleanup(); callback(new Error("Cliente encerrou a conexão.")); };
+      res.once("drain", onDrain);
+      res.once("error", onError);
+      res.once("close", onClose);
+    }
+  }));
+}
+
 async function processFigSom(req, res) {
   const workDir = await mkdtemp(join(tmpdir(), "media-figsom-"));
   const inputPath = join(workDir, "input-video");
@@ -773,17 +811,21 @@ async function processFigSom(req, res) {
       throw new Error("O áudio ficou vazio ou ultrapassou 2 MiB.");
     }
 
-    const [sticker, audio] = await Promise.all([
-      readFile(stickerPath),
-      readFile(audioPath)
-    ]);
-    return sendJson(res, 200, {
-      ok: true,
-      sticker: sticker.toString("base64"),
-      audio: audio.toString("base64"),
-      sticker_bytes: sticker.length,
-      audio_bytes: audio.length
+    const frameHeader = Buffer.allocUnsafe(4);
+    frameHeader.writeUInt32BE(stickerInfo.size, 0);
+    res.writeHead(200, {
+      "content-type": "application/vnd.chiru.figsom",
+      "content-length": String(4 + stickerInfo.size + audioInfo.size),
+      "x-sticker-bytes": String(stickerInfo.size),
+      "x-audio-bytes": String(audioInfo.size),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
     });
+    await writeBufferToResponse(res, frameHeader);
+    await streamFileToResponse(stickerPath, res);
+    await streamFileToResponse(audioPath, res);
+    res.end();
+    console.log("[FIGSOM] Arquivos enviados em stream:", stickerInfo.size, "bytes WebP;", audioInfo.size, "bytes OGG.");
   } catch (error) {
     console.error("[FIGSOM] Falha no processamento:", error.message);
     if (!res.headersSent && !res.destroyed) {
