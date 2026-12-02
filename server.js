@@ -1968,6 +1968,9 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/media/figsom") {
     return processFigSom(req, res);
   }
+  if (pathname === "/media/togif" || pathname === "/media/nord") {
+    return processFfmpegUpload(req, res, pathname.slice("/media/".length));
+  }
 
   let payload;
   try {
