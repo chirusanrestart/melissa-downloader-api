@@ -516,6 +516,24 @@ async function processSingleMedia(payload, pathname, res) {
         .toBuffer();
       contentType = "image/png";
       filename = "image.png";
+    } else if (pathname === "/media/upscale") {
+      const width = Number(payload.width);
+      const height = Number(payload.height);
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || width > 1920 || height < 1 || height > 1080) {
+        return sendJson(res, 400, { error: "Dimensões inválidas. Limites: 1920x1080." });
+      }
+      const preserveAspectRatio = payload.preserveAspectRatio !== false;
+      output = await sharp(input, { limitInputPixels: 40_000_000 })
+        .rotate()
+        .resize(width, height, {
+          fit: preserveAspectRatio ? "inside" : "fill",
+          withoutEnlargement: false,
+          kernel: sharp.kernel.lanczos3
+        })
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toBuffer();
+      contentType = "image/jpeg";
+      filename = "upscale.jpg";
     } else if (pathname === "/media/hd") {
       const profiles = {
         balanced: { contrast: 1.12, brightness: 0.01, saturation: 1.12, sharp: 0.45 },
@@ -1953,11 +1971,11 @@ const server = http.createServer(async (req, res) => {
       runtime: "node",
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
-      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
+      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
 
-  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord"].includes(pathname)) {
+  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale"].includes(pathname)) {
     return sendJson(res, 404, { error: "Rota não encontrada" });
   }
 
@@ -2020,7 +2038,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/pinterest/image") return sendPinterestImage(payload, res);
   if (pathname === "/pinterest/pack") return createPinterestStickerPack(payload, res);
-  if (pathname === "/media/sticker" || pathname === "/media/toimg" || pathname === "/media/hd") return processSingleMedia(payload, pathname, res);
+  if (pathname === "/media/sticker" || pathname === "/media/toimg" || pathname === "/media/hd" || pathname === "/media/upscale") return processSingleMedia(payload, pathname, res);
   if (pathname === "/media/process-pack") return processStickerPack(payload, res);
 
   if (pathname === "/pinterest/search") {
