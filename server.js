@@ -2111,7 +2111,10 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 401, { error: "X-API-Key inválida ou API_KEY não configurada" });
   }
 
-  if (pathname === "/media/stream") {\n    return processSingleMediaStream(req, res);\n  }\n  if (pathname === "/media/figsom") {
+  if (pathname === "/media/stream") {
+    return processSingleMediaStream(req, res);
+  }
+  if (pathname === "/media/figsom") {
     return processFigSom(req, res);
   }
   if (pathname === "/media/togif" || pathname === "/media/nord") {
