@@ -554,6 +554,107 @@ async function processSingleMedia(payload, pathname, res) {
 }
 
 
+async function processFfmpegUpload(req, res, operation) {
+  const workDir = await mkdtemp(join(tmpdir(), "media-ffmpeg-"));
+  const inputPath = join(workDir, "input-media");
+  const outputPath = join(workDir, operation === "togif" ? "output.mp4" : "output.jpg");
+  const maxInputBytes = operation === "togif" ? 64 * 1024 * 1024 : 15 * 1024 * 1024;
+
+  try {
+    const declaredLength = Number(req.headers["content-length"] || 0);
+    if (declaredLength > maxInputBytes) {
+      req.resume();
+      return sendJson(res, 413, { error: "Mídia excede o limite permitido." });
+    }
+
+    let receivedBytes = 0;
+    const sizeGuard = new Transform({
+      transform(chunk, encoding, callback) {
+        receivedBytes += chunk.length;
+        if (receivedBytes > maxInputBytes) {
+          const error = new Error("Mídia excede o limite permitido.");
+          error.statusCode = 413;
+          return callback(error);
+        }
+        callback(null, chunk);
+      }
+    });
+    await pipeline(req, sizeGuard, createWriteStream(inputPath, { flags: "wx" }));
+    if (!receivedBytes) return sendJson(res, 400, { error: "Mídia vazia." });
+
+    let args;
+    if (operation === "togif") {
+      const duration = Number(req.headers["x-media-duration"] || 6);
+      if (!Number.isInteger(duration) || duration < 1 || duration > 6) {
+        return sendJson(res, 400, { error: "Duração inválida. Use um valor entre 1 e 6 segundos." });
+      }
+      args = [
+        "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
+        "-t", String(duration),
+        "-vf", "fps=12,scale=480:480:force_original_aspect_ratio=decrease:flags=lanczos",
+        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+        "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        outputPath
+      ];
+    } else if (operation === "nord") {
+      args = [
+        "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
+        "-vf", "eq=contrast=1.15:brightness=0.03:saturation=0.82,colorbalance=rs=-0.08:gs=0.04:bs=0.28,curves=blue='0/0 0.45/0.55 0.75/0.82 1/1',unsharp=5:5:0.4",
+        "-frames:v", "1", "-q:v", "2", outputPath
+      ];
+    } else {
+      return sendJson(res, 404, { error: "Operação FFmpeg desconhecida." });
+    }
+
+    await new Promise((resolve, reject) => {
+      const child = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      let settled = false;
+      const timeout = setTimeout(() => {
+        child.kill("SIGKILL");
+        finish(new Error("Tempo limite do processamento FFmpeg excedido."));
+      }, 120_000);
+      timeout.unref?.();
+      const finish = error => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        error ? reject(error) : resolve();
+      };
+      child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString("utf8")).slice(-2500); });
+      child.once("error", finish);
+      child.once("close", code => finish(code === 0 ? null : new Error(stderr.trim() || "FFmpeg falhou.")));
+    });
+
+    const outputInfo = await stat(outputPath);
+    const maxOutputBytes = operation === "togif" ? 32 * 1024 * 1024 : 15 * 1024 * 1024;
+    if (!outputInfo.isFile() || !outputInfo.size || outputInfo.size > maxOutputBytes) {
+      throw new Error("Arquivo processado vazio ou acima do limite permitido.");
+    }
+
+    res.writeHead(200, {
+      "content-type": operation === "togif" ? "video/mp4" : "image/jpeg",
+      "content-disposition": 'attachment; filename="' + (operation === "togif" ? "gif-playback.mp4" : "nord.jpg") + '"',
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "content-length": String(outputInfo.size)
+    });
+    await pipeline(createReadStream(outputPath), res);
+  } catch (error) {
+    console.error("[FFMPEG/" + operation + "] Falha:", error.message);
+    if (!res.headersSent && !res.destroyed) {
+      sendJson(res, error.statusCode || 502, {
+        error: "Falha no processamento FFmpeg na nuvem.",
+        details: String(error.message || "").slice(0, 300)
+      });
+    } else if (!res.destroyed) {
+      res.destroy(error);
+    }
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function processFigSom(req, res) {
   const workDir = await mkdtemp(join(tmpdir(), "media-figsom-"));
   const inputPath = join(workDir, "input-video");
@@ -1852,11 +1953,11 @@ const server = http.createServer(async (req, res) => {
       runtime: "node",
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
-      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
+      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
 
-  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom"].includes(pathname)) {
+  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord"].includes(pathname)) {
     return sendJson(res, 404, { error: "Rota não encontrada" });
   }
 
