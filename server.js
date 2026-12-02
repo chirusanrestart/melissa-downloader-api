@@ -834,6 +834,7 @@ async function processFigSom(req, res) {
         details: String(error.message || "").slice(0, 350)
       });
     }
+    if (res.headersSent && !res.destroyed) res.destroy(error);
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
