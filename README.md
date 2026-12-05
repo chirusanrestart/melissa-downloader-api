@@ -1,6 +1,6 @@
 # Melissa Downloader API 🐢
 
-API HTTP em Node.js nativo, sem Express. Para vídeos do TikTok, tenta primeiro o TikWM e, se ele falhar, usa `yt-dlp` como fallback no servidor. YouTube e Instagram também usam `yt-dlp`; a pesquisa de pins do Pinterest usa `pinterest-dl`. O conteúdo de vídeo é transmitido diretamente ao cliente, sem salvar o vídeo inteiro em disco ou na memória.
+API HTTP em Node.js nativo, sem Express. Para vídeos do TikTok, tenta primeiro o TikWM e, se ele falhar, usa `yt-dlp` como fallback no servidor. Para YouTube, usa o SaveAPI quando `SAVEAPI_API_KEY` estiver configurada e mantém `yt-dlp`, VideoScale e o agente reverso como fallbacks. Instagram continua usando `yt-dlp`; a pesquisa de pins do Pinterest usa `pinterest-dl`. O conteúdo de vídeo é transmitido diretamente ao cliente, sem salvar o vídeo inteiro em disco ou na memória.
 
 ## Endpoints
 
@@ -11,6 +11,14 @@ API HTTP em Node.js nativo, sem Express. Para vídeos do TikTok, tenta primeiro 
 - `POST /pinterest/search`: pesquisa pins no Pinterest usando `pinterest-dl` em modo API, sem instalar navegador.
 
 Todos os endpoints POST exigem o secret `API_KEY` e o cabeçalho `X-API-Key`.
+
+## YouTube via SaveAPI
+
+Quando `SAVEAPI_API_KEY` estiver configurada, a rota existente `POST /download` usa o SaveAPI como primeira opção para links do YouTube. O servidor solicita vídeo em 720p ou áudio M4A e retransmite o fluxo ao cliente. A chave do SaveAPI fica somente nos Secrets do servidor; ela nunca é enviada ao bot.
+
+A integração chama diretamente `/v1/youtube/create` e não consulta `/v1/youtube/info` antes, evitando a cobrança adicional dessa consulta. Cada criação bem-sucedida custa 10 créditos no SaveAPI. Se o serviço estiver sem chave ou falhar antes de começar a resposta, a API continua pela cadeia de fallbacks que já existia.
+
+Configure `SAVEAPI_API_KEY` nos Secrets do Hostless. Sem essa variável, o comportamento anterior permanece.
 
 ### Exemplo de requisição
 
