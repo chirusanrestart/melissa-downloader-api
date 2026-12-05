@@ -124,6 +124,10 @@ const MAX_MEDIA_BODY = 24 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 const YTDLP = process.env.YTDLP_PATH || "yt-dlp";
 const PYTHON = process.env.PYTHON_PATH || "python";
+const SAVEAPI_API_KEY = (process.env.SAVEAPI_API_KEY || "").trim();
+const SAVEAPI_BASE_URL = "https://api.saveapi.org/v1";
+const SAVEAPI_CREATE_TIMEOUT_MS = 120_000;
+const SAVEAPI_STREAM_TIMEOUT_MS = 690_000;
 const YTDLP_TIMEOUT_MS = 180_000;
 const REVERSE_AGENT_URL = "https://melissa-api-server.hostless.app/reverse-download";
 const REVERSE_AGENT_TIMEOUT_MS = Math.max(60_000, Number(process.env.REVERSE_AGENT_TIMEOUT_MS || 690_000));
@@ -1721,7 +1725,197 @@ async function streamYouTubeAudioM4a(videoUrl, req, res, metadata = null) {
   }
 }
 
+async function streamViaSaveApi(videoUrl, req, res, mode = "video") {
+  if (!SAVEAPI_API_KEY || res.headersSent || res.destroyed) return false;
+
+  const isAudio = mode === "audio";
+  const quality = isAudio ? "m4a" : "720p";
+  const createController = new AbortController();
+  let downloadController = null;
+  let createTimeout = null;
+  let streamTimeout = null;
+  let clientClosed = false;
+
+  const abortForClient = () => {
+    clientClosed = true;
+    createController.abort();
+    downloadController?.abort();
+  };
+  const onResponseClose = () => {
+    if (!res.writableEnded) abortForClient();
+  };
+
+  req.once("aborted", abortForClient);
+  res.once("close", onResponseClose);
+
+  try {
+    const createUrl = new URL("/youtube/create", SAVEAPI_BASE_URL);
+    createUrl.searchParams.set("url", videoUrl);
+    createUrl.searchParams.set("quality", quality);
+
+    createTimeout = setTimeout(() => createController.abort(), SAVEAPI_CREATE_TIMEOUT_MS);
+    createTimeout.unref();
+
+    const createResponse = await fetch(createUrl, {
+      method: "GET",
+      headers: {
+        authorization: "Bearer " + SAVEAPI_API_KEY,
+        accept: "application/json",
+        "user-agent": "MelissaDownloaderAPI/1.0"
+      },
+      signal: createController.signal
+    });
+
+    const created = await createResponse.json().catch(() => null);
+    if (!createResponse.ok || !created?.url) {
+      const code = created?.error?.code || "HTTP_" + createResponse.status;
+      const message = created?.error?.message || "SaveAPI não conseguiu preparar a mídia.";
+      throw new Error("SaveAPI " + code + ": " + message);
+    }
+
+    if (Number.isFinite(Number(created.file_size)) && Number(created.file_size) > MAX_VIDEO_BYTES) {
+      throw new Error("O arquivo informado pelo SaveAPI excede o limite de 500 MiB.");
+    }
+
+    let downloadUrl;
+    try {
+      downloadUrl = new URL(created.url);
+    } catch {
+      throw new Error("SaveAPI retornou uma URL de mídia inválida.");
+    }
+    if (downloadUrl.protocol !== "https:" || downloadUrl.hostname !== "api.saveapi.org" ||
+        downloadUrl.username || downloadUrl.password || downloadUrl.port) {
+      throw new Error("SaveAPI retornou uma origem de mídia não permitida.");
+    }
+
+    clearTimeout(createTimeout);
+    createTimeout = null;
+    if (clientClosed || res.destroyed) return true;
+
+    downloadController = new AbortController();
+    streamTimeout = setTimeout(() => downloadController.abort(), SAVEAPI_STREAM_TIMEOUT_MS);
+    streamTimeout.unref();
+
+    const mediaResponse = await fetch(downloadUrl, {
+      method: "GET",
+      headers: {
+        accept: isAudio ? "audio/mp4, audio/mpeg, application/octet-stream" : "video/mp4, application/octet-stream",
+        "user-agent": "MelissaDownloaderAPI/1.0"
+      },
+      signal: downloadController.signal,
+      redirect: "error"
+    });
+
+    if (!mediaResponse.ok || !mediaResponse.body) {
+      const details = (await mediaResponse.text().catch(() => "")).slice(0, 350);
+      throw new Error("Download SaveAPI respondeu HTTP " + mediaResponse.status + (details ? ": " + details : ""));
+    }
+
+    const upstreamType = (mediaResponse.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (upstreamType === "application/json" || upstreamType === "text/html") {
+      const details = (await mediaResponse.text().catch(() => "")).slice(0, 350);
+      throw new Error("SaveAPI retornou uma resposta inválida em vez de mídia" + (details ? ": " + details : ""));
+    }
+
+    const reader = mediaResponse.body.getReader();
+    const first = await reader.read();
+    if (first.done || !first.value?.byteLength) {
+      reader.releaseLock();
+      throw new Error("SaveAPI retornou um arquivo vazio.");
+    }
+    if (clientClosed || res.destroyed) {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+      return true;
+    }
+
+    const extension = isAudio
+      ? (created.ext === "mp3" ? "mp3" : "m4a")
+      : "mp4";
+    let filename = String(created.filename || (isAudio ? "audio.m4a" : "video.mp4"))
+      .replace(/[\\/\r\n"]/g, "_")
+      .slice(0, 180);
+    if (!filename) filename = isAudio ? "audio.m4a" : "video.mp4";
+    if (!/\.[a-z0-9]{2,5}$/i.test(filename)) filename += "." + extension;
+
+    const fallbackType = isAudio
+      ? (extension === "mp3" ? "audio/mpeg" : "audio/mp4")
+      : "video/mp4";
+    const outputType = upstreamType && upstreamType !== "application/octet-stream"
+      ? upstreamType
+      : fallbackType;
+
+    res.writeHead(200, {
+      "content-type": outputType,
+      "content-disposition": 'attachment; filename="' + filename + '"',
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "x-media-source": "saveapi",
+      ...(isAudio ? { "x-audio-format": extension === "mp3" ? "mp3" : "m4a-aac" } : {}),
+      ...metadataHeaders({
+        title: created.title || null,
+        description: null,
+        thumbnail: created.thumbnail || null
+      })
+    });
+
+    let totalBytes = 0;
+    const sizeGuard = new Transform({
+      transform(chunk, encoding, callback) {
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_VIDEO_BYTES) {
+          callback(new Error("Mídia do SaveAPI excedeu o limite de 500 MiB."));
+          return;
+        }
+        callback(null, chunk);
+      }
+    });
+
+    async function* readMedia() {
+      try {
+        yield Buffer.from(first.value);
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          if (part.value?.byteLength) yield Buffer.from(part.value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+
+    try {
+      await pipeline(Readable.from(readMedia()), sizeGuard, res);
+      console.log("[SaveAPI] YouTube enviado em stream:", { mode, quality, bytes: totalBytes });
+    } catch (error) {
+      if (!res.destroyed) res.destroy(error);
+    }
+    return true;
+  } catch (error) {
+    if (res.headersSent || res.destroyed || clientClosed) {
+      if (res.headersSent && !res.destroyed) res.destroy(error);
+      return true;
+    }
+    if (error?.name === "AbortError") {
+      throw new Error("Tempo limite ou cancelamento durante a consulta ao SaveAPI.");
+    }
+    throw error;
+  } finally {
+    if (createTimeout) clearTimeout(createTimeout);
+    if (streamTimeout) clearTimeout(streamTimeout);
+    req.off("aborted", abortForClient);
+    res.off("close", onResponseClose);
+  }
+}
+
 async function streamYouTube(videoUrl, req, res, mode = "video", platform = "youtube", useImpersonation = false) {
+  if (platform === "youtube" && !useImpersonation && SAVEAPI_API_KEY && !res.headersSent && !res.destroyed) {
+    try {
+      if (await streamViaSaveApi(videoUrl, req, res, mode)) return;
+    } catch (error) {
+      console.warn("[SaveAPI] Falhou; continuando com os fallbacks existentes:", error.message);
+    }
+  }
   let metadata = null;
   try { metadata = await getYtDlpMetadata(videoUrl, platform, useImpersonation); }
   catch (error) { console.warn("Metadados indisponíveis:", error.message); }
