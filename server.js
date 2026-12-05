@@ -1749,7 +1749,7 @@ async function streamViaSaveApi(videoUrl, req, res, mode = "video") {
   res.once("close", onResponseClose);
 
   try {
-    const createUrl = new URL("/youtube/create", SAVEAPI_BASE_URL);
+    const createUrl = new URL(SAVEAPI_BASE_URL + "/youtube/create");
     createUrl.searchParams.set("url", videoUrl);
     createUrl.searchParams.set("quality", quality);
 
