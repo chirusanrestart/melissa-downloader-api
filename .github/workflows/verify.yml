@@ -15,5 +15,6 @@ jobs:
       - run: npm install
       - run: node --check server.js
       - run: node --check download-agent-hub.js
+      - run: node --check download-queue.js
       - run: node --check videoscale-format.js
       - run: npm test
