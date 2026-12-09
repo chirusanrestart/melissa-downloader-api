@@ -12,6 +12,7 @@ import sharp from "sharp";
 import webp from "node-webpmux";
 import { chooseVideoScaleFormat } from "./videoscale-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
+import { createDownloadQueue } from "./download-queue.js";
 
 function runYtDlpJson(args, { timeoutMs = 60_000, maxOutputBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -133,6 +134,11 @@ const REVERSE_AGENT_URL = "https://melissa-api-server.hostless.app/reverse-downl
 const REVERSE_AGENT_TIMEOUT_MS = Math.max(60_000, Number(process.env.REVERSE_AGENT_TIMEOUT_MS || 690_000));
 const DOWNLOAD_AGENT_TIMEOUT_MS = Math.max(60_000, Number(process.env.DOWNLOAD_AGENT_TIMEOUT_MS || 660_000));
 const pendingDownloadRequests = new Map();
+const configuredDownloadQueueLimit = Number.parseInt(process.env.DOWNLOAD_QUEUE_LIMIT || "1000", 10);
+const DOWNLOAD_QUEUE_LIMIT = Number.isInteger(configuredDownloadQueueLimit) && configuredDownloadQueueLimit > 0
+  ? configuredDownloadQueueLimit
+  : 1000;
+const downloadQueue = createDownloadQueue({ maxPending: DOWNLOAD_QUEUE_LIMIT });
 let downloadAgentHub;
 
 
@@ -916,6 +922,41 @@ function sendJson(res, status, body) {
   if (res.headersSent || res.destroyed) return;
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
+}
+
+async function runQueuedDownload(res, task) {
+  try {
+    return await downloadQueue.enqueue(async () => {
+      if (res.destroyed || res.writableEnded) return;
+      return await task();
+    });
+  } catch (error) {
+    if (error?.code === "DOWNLOAD_QUEUE_FULL") {
+      if (!res.destroyed && !res.headersSent) {
+        res.writeHead(429, {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "retry-after": "5"
+        });
+        res.end(JSON.stringify({
+          error: "Fila de downloads cheia. Tente novamente mais tarde.",
+          ...downloadQueue.getStatus(),
+          max_pending: DOWNLOAD_QUEUE_LIMIT
+        }));
+      }
+      return;
+    }
+
+    console.error("Falha em um trabalho da fila de downloads:", error);
+    if (!res.destroyed && !res.headersSent) {
+      sendJson(res, error?.statusCode || 502, {
+        error: "Falha ao processar o download.",
+        details: String(error?.message || "Erro desconhecido").slice(0, 500)
+      });
+    } else if (!res.destroyed && !res.writableEnded) {
+      res.destroy(error);
+    }
+  }
 }
 
 function isTikTokUrl(value) {
@@ -2293,6 +2334,7 @@ const server = http.createServer(async (req, res) => {
       runtime: "node",
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
+      download_queue: downloadQueue.getStatus(),
       endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
@@ -2358,7 +2400,7 @@ const server = http.createServer(async (req, res) => {
     }
     const mode = payload.mode === "audio" || payload.audio === true ? "audio" : "video";
     console.log(`[PLAYLIST DOWNLOAD] Enviando faixa individual como ${mode}: ${trackUrl.hostname}`);
-    return streamYouTube(payload.url, req, res, mode, "youtube");
+    return runQueuedDownload(res, () => streamYouTube(payload.url, req, res, mode, "youtube"));
   }
 
   if (pathname === "/pinterest/image") return sendPinterestImage(payload, res);
@@ -2426,16 +2468,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (isTikTokUrl(payload.url)) {
-    return streamTikTok(payload, req, res);
+    return runQueuedDownload(res, () => streamTikTok(payload, req, res));
   }
 
   if (isYouTubeUrl(payload.url)) {
     const mode = payload.mode === "audio" || payload.audio === true ? "audio" : "video";
-    return streamYouTube(payload.url, req, res, mode, "youtube");
+    return runQueuedDownload(res, () => streamYouTube(payload.url, req, res, mode, "youtube"));
   }
 
   if (isInstagramUrl(payload.url)) {
-    return streamYouTube(payload.url, req, res, "video", "instagram");
+    return runQueuedDownload(res, () => streamYouTube(payload.url, req, res, "video", "instagram"));
   }
 
   return sendJson(res, 400, {
