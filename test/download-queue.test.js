@@ -86,5 +86,5 @@ test("rejects new work only when the waiting queue reaches its configured capaci
 test("rejects invalid tasks and invalid queue capacities", () => {
   assert.throws(() => createDownloadQueue({ maxPending: 0 }), /maxPending/);
   const queue = createDownloadQueue({ maxPending: 1 });
-  assert.throws(() => queue.enqueue(null), /function/);
+  assert.throws(() => queue.enqueue(null), /função/);
 });
