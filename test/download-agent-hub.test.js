@@ -144,6 +144,33 @@ test("pushes queued jobs to one connected agent and waits for task completion", 
   assert.equal(secondMessage.job.id, second.id);
 });
 
+
+test("keeps downloads globally serial even when multiple agents are connected", async t => {
+  const harness = await createHarness(t);
+  const first = makeJob("123e4567-e89b-12d3-a456-426614174010");
+  const second = makeJob("123e4567-e89b-12d3-a456-426614174011");
+  harness.pendingIds.add(first.id);
+  harness.pendingIds.add(second.id);
+
+  harness.hub.enqueue(first);
+  harness.hub.enqueue(second);
+
+  const firstAgent = await connectAgent(harness);
+  const secondAgent = await connectAgent(harness);
+
+  const firstDelivery = await nextMessage(firstAgent);
+  assert.equal(firstDelivery.type, "task");
+  assert.equal(firstDelivery.job.id, first.id);
+
+  const prematureDelivery = nextMessage(secondAgent, 100).then(() => true, () => false);
+  assert.equal(await prematureDelivery, false);
+
+  firstAgent.send(JSON.stringify({ type: "task_complete", id: first.id }));
+  const secondDelivery = await nextMessage(firstAgent);
+  assert.equal(secondDelivery.type, "task");
+  assert.equal(secondDelivery.job.id, second.id);
+});
+
 test("requeues an active job when its agent disconnects", async t => {
   const harness = await createHarness(t);
   const job = makeJob("123e4567-e89b-12d3-a456-426614174002");

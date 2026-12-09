@@ -48,16 +48,21 @@ export function createDownloadAgentHub(server, options = {}) {
   function dispatch() {
     if (closed) return;
 
+    // A task may be owned by only one connected agent across the whole hub.
     for (const agent of agents) {
-      if (!queue.length) break;
-      if (agent.job || agent.socket.readyState !== WebSocket.OPEN) continue;
+      if (agent.job) return;
+    }
+
+    for (const agent of agents) {
+      if (!queue.length) return;
+      if (agent.socket.readyState !== WebSocket.OPEN) continue;
 
       let job = null;
       while (queue.length && !job) {
         const candidate = queue.shift();
         if (isPending(candidate.id)) job = candidate;
       }
-      if (!job) break;
+      if (!job) return;
 
       agent.job = job;
       try {
@@ -75,6 +80,7 @@ export function createDownloadAgentHub(server, options = {}) {
         }
         dispatch();
       }
+      return;
     }
   }
 

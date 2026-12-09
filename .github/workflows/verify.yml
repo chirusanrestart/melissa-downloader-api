@@ -8,12 +8,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm install
       - run: node --check server.js
       - run: node --check download-agent-hub.js
+      - run: node --check download-queue.js
       - run: node --check videoscale-format.js
       - run: npm test
