@@ -166,7 +166,7 @@ test("keeps downloads globally serial even when multiple agents are connected", 
   assert.equal(await prematureDelivery, false);
 
   firstAgent.send(JSON.stringify({ type: "task_complete", id: first.id }));
-  const secondDelivery = await nextMessage(secondAgent);
+  const secondDelivery = await nextMessage(firstAgent);
   assert.equal(secondDelivery.type, "task");
   assert.equal(secondDelivery.job.id, second.id);
 });
