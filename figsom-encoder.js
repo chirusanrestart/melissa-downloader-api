@@ -145,7 +145,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   duration = FIGSOM_MAX_DURATION,
   sourceFps = 15,
   crop = null,
-  maxTotalMs = 100_000,
+  maxTotalMs = 75_000,
   now = Date.now,
   runFfmpeg = (args, timeoutMs) => runFFmpeg(args, timeoutMs),
   getSize = async filePath => (await stat(filePath)).size,
