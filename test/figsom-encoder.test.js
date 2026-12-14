@@ -44,6 +44,8 @@ test("retries smaller profiles until the animation fits the bot's 500 KiB budget
   });
 
   assert.equal(attempts.length, 2);
+  assert.equal(attempts[0][attempts[0].indexOf("-vf") + 1], "scale=512:512,fps=30");
+  assert.equal(attempts[1][attempts[1].indexOf("-vf") + 1], "scale=512:512,fps=24");
   assert.equal(result.size, FIGSOM_MAX_BYTES - 4096);
   assert.equal(result.profile.size, 512);
   assert.equal(result.duration, 8);
