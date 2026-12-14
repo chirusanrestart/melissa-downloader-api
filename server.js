@@ -13,6 +13,12 @@ import webp from "node-webpmux";
 import { chooseVideoScaleFormat } from "./videoscale-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
 import { createDownloadQueue } from "./download-queue.js";
+import {
+  detectFigSomCrop,
+  encodeFigSomAnimation,
+  FIGSOM_MAX_BYTES,
+  getFigSomVideoInfo
+} from "./figsom-encoder.js";
 
 function runYtDlpJson(args, { timeoutMs = 60_000, maxOutputBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -843,7 +849,7 @@ async function processFigSom(req, res) {
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
         finish(new Error("Tempo limite excedido ao " + label + "."));
-      }, 90_000);
+      }, 20_000);
       timer.unref?.();
 
       const finish = error => {
@@ -862,13 +868,20 @@ async function processFigSom(req, res) {
       });
     });
 
-    await runFfmpeg([
-      "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
-      "-t", "10", "-vf",
-      "fps=10,scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0",
-      "-an", "-loop", "0", "-c:v", "libwebp_anim", "-quality", "65",
-      "-compression_level", "4", stickerPath
-    ], "criar a figurinha animada");
+    const videoInfo = await getFigSomVideoInfo(inputPath);
+    const crop = await detectFigSomCrop(inputPath);
+    const encodedSticker = await encodeFigSomAnimation(inputPath, stickerPath, {
+      duration: videoInfo.duration,
+      sourceFps: videoInfo.fps,
+      crop
+    });
+    console.log(
+      "[FIGSOM] Animação codificada:",
+      encodedSticker.profile.size + "px,",
+      encodedSticker.profile.fps + " FPS,",
+      "qualidade " + encodedSticker.profile.quality + ",",
+      encodedSticker.size + " bytes."
+    );
 
     await runFfmpeg([
       "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
@@ -882,8 +895,8 @@ async function processFigSom(req, res) {
       stat(stickerPath),
       stat(audioPath)
     ]);
-    if (!stickerInfo.size || stickerInfo.size > 1024 * 1024) {
-      throw new Error("A figurinha ficou vazia ou ultrapassou 1 MiB.");
+    if (!stickerInfo.size || stickerInfo.size > FIGSOM_MAX_BYTES) {
+      throw new Error("A figurinha ficou vazia ou ultrapassou 500 KiB.");
     }
     if (!audioInfo.size || audioInfo.size > 2 * 1024 * 1024) {
       throw new Error("O áudio ficou vazio ou ultrapassou 2 MiB.");
