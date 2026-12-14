@@ -34,7 +34,7 @@ test("builds the animation command with the 10-second cap and detected crop", ()
 
 test("retries smaller profiles until the animation fits the bot's 500 KiB budget", async () => {
   const attempts = [];
-  const sizes = [600_000, FIGSOM_MAX_BYTES - 4096];
+  const sizes = [600_000, 550_000, FIGSOM_MAX_BYTES - 4096];
   const result = await encodeFigSomAnimation("input.mp4", "sticker.webp", {
     duration: 8,
     sourceFps: 30,
@@ -43,11 +43,12 @@ test("retries smaller profiles until the animation fits the bot's 500 KiB budget
     removeFile: async () => {}
   });
 
-  assert.equal(attempts.length, 2);
+  assert.equal(attempts.length, 3);
   assert.equal(attempts[0][attempts[0].indexOf("-vf") + 1], "scale=512:512,fps=30");
   assert.equal(attempts[1][attempts[1].indexOf("-vf") + 1], "scale=512:512,fps=24");
+  assert.equal(attempts[2][attempts[2].indexOf("-vf") + 1], "scale=480:480,fps=18");
   assert.equal(result.size, FIGSOM_MAX_BYTES - 4096);
-  assert.equal(result.profile.size, 512);
+  assert.equal(result.profile.size, 480);
   assert.equal(result.duration, 8);
 });
 
