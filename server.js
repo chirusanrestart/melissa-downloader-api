@@ -849,7 +849,7 @@ async function processFigSom(req, res) {
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
         finish(new Error("Tempo limite excedido ao " + label + "."));
-      }, 30_000);
+      }, 20_000);
       timer.unref?.();
 
       const finish = error => {
