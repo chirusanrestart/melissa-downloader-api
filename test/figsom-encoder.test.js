@@ -63,3 +63,24 @@ test("throws a clear size error after every compression profile is exhausted", a
     /500 KB/
   );
 });
+
+test("stops trying profiles when the total encoding time budget expires", async () => {
+  const attempts = [];
+  let now = 0;
+
+  await assert.rejects(
+    encodeFigSomAnimation("input.mp4", "sticker.webp", {
+      maxTotalMs: 100,
+      now: () => now,
+      runFfmpeg: async args => {
+        attempts.push(args);
+        now += 60;
+      },
+      getSize: async () => 600_000,
+      removeFile: async () => {}
+    }),
+    /tempo limite total/
+  );
+
+  assert.equal(attempts.length, 2);
+});
