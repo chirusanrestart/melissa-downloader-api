@@ -79,7 +79,7 @@ test("stops trying profiles when the total encoding time budget expires", async 
       getSize: async () => 600_000,
       removeFile: async () => {}
     }),
-    /tempo limite total/
+    /tempo limite total/i
   );
 
   assert.equal(attempts.length, 2);
