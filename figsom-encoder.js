@@ -145,7 +145,9 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   duration = FIGSOM_MAX_DURATION,
   sourceFps = 15,
   crop = null,
-  runFfmpeg = args => runFFmpeg(args),
+  maxTotalMs = 100_000,
+  now = Date.now,
+  runFfmpeg = (args, timeoutMs) => runFFmpeg(args, timeoutMs),
   getSize = async filePath => (await stat(filePath)).size,
   removeFile = filePath => unlink(filePath)
 } = {}) {
@@ -157,16 +159,29 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   const safeDuration = Number.isFinite(numericDuration) && numericDuration > 0
     ? Math.min(numericDuration, FIGSOM_MAX_DURATION)
     : FIGSOM_MAX_DURATION;
+  const numericBudget = Number(maxTotalMs);
+  if (!Number.isFinite(numericBudget) || numericBudget < 1 || typeof now !== "function") {
+    throw new TypeError("Orçamento de tempo do encoder inválido.");
+  }
+
   const profiles = getFigSomProfiles(sourceFps);
+  const startedAt = now();
   let bestSize = Number.POSITIVE_INFINITY;
   let lastError;
+  let timedOut = false;
 
   await removeQuietly(removeFile, outputPath);
 
   for (const profile of profiles) {
+    const remainingMs = numericBudget - (now() - startedAt);
+    if (remainingMs <= 0) {
+      timedOut = true;
+      break;
+    }
+
     try {
       const args = buildFigSomAnimationArgs({ inputPath, outputPath, duration: safeDuration, crop, profile });
-      await runFfmpeg(args);
+      await runFfmpeg(args, Math.min(45_000, remainingMs));
       const size = await getSize(outputPath);
       if (Number.isFinite(size) && size > 0 && size < bestSize) bestSize = size;
 
@@ -178,6 +193,14 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
     }
 
     await removeQuietly(removeFile, outputPath);
+    if (now() - startedAt >= numericBudget) {
+      timedOut = true;
+      break;
+    }
+  }
+
+  if (timedOut) {
+    throw new Error("Tempo limite total do encoder de figsom excedido.");
   }
 
   const details = bestSize < Number.POSITIVE_INFINITY
