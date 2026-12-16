@@ -13,6 +13,7 @@ import webp from "node-webpmux";
 import { chooseVideoScaleFormat } from "./videoscale-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
 import { createDownloadQueue } from "./download-queue.js";
+import { handleGiphyRequest, isGiphyMediaPath } from "./giphy-media.js";
 import {
   detectFigSomCrop,
   encodeFigSomAnimation,
@@ -2353,8 +2354,21 @@ const server = http.createServer(async (req, res) => {
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
       download_queue: downloadQueue.getStatus(),
-      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
+      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /media/gifs/random", "GET /media/stickers/random", "GET /media/gifs/search?q=termo", "GET /media/stickers/search?q=termo", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
+  }
+
+  if (isGiphyMediaPath(pathname)) {
+    if (req.method !== "GET") {
+      res.writeHead(405, { allow: "GET" });
+      return res.end();
+    }
+    if (!API_KEY || req.headers["x-api-key"] !== API_KEY) {
+      return sendJson(res, API_KEY ? 401 : 503, {
+        error: API_KEY ? "X-API-Key inválida" : "API_KEY não configurada"
+      });
+    }
+    return handleGiphyRequest(parsedRequest, res);
   }
 
   if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail", "/media/stream"].includes(pathname)) {
