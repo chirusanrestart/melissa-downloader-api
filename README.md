@@ -112,3 +112,15 @@ O endereço de retorno é definido diretamente no código como `https://melissa-
 O agente abre uma conexão WebSocket persistente em `wss://melissa-api-server.hostless.app/download-agent/connect`, autenticada com a mesma `X-API-Key`. O A10s envia heartbeats periódicos para indicar que continua online; a API envia as tarefas pelo canal assim que precisa do celular. O arquivo continua retornando por `POST /download-agent/respond/:id`. O tempo limite pode ser ajustado por `REVERSE_AGENT_TIMEOUT_MS`.
 
 A integração reversa aceita apenas URLs oficiais HTTPS do YouTube e os modos `video` e `audio`.
+
+
+## GIFs e figurinhas via GIPHY
+
+Configure `GIPHY_API_KEY` nos Secrets do servidor. A chave fica apenas na API, nunca no bot. As rotas abaixo exigem o cabeçalho `X-API-Key` já usado pelo restante do serviço:
+
+- `GET /media/gifs/random` ou `GET /media/gifs/random?q=anime`
+- `GET /media/stickers/random` ou `GET /media/stickers/random?q=anime`
+- `GET /media/gifs/search?q=anime&limit=10&offset=0`
+- `GET /media/stickers/search?q=anime&limit=10&offset=0`
+
+As respostas trazem URLs HTTPS diretas do provedor, metadados e a atribuição `Powered By GIPHY`. A API não armazena nem faz proxy dos arquivos de mídia. As buscas aceitam `limit` de 1 a 25. O uso depende da chave e dos limites/termos da GIPHY; configure a chave de beta ou produção conforme a aprovação do provedor.
