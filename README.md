@@ -43,7 +43,7 @@ Instagram Reel público:
 {"url":"https://www.instagram.com/reel/C3EW2ipRfpg/"}
 ```
 
-As rotas `/youtube/search` e `/youtube/playlist` retornam JSON; a playlist é limitada a 100 itens por chamada. A resposta bem-sucedida de `/download` é a mídia binária. O servidor transmite pelo fluxo HTTP nativo, sem dividir manualmente a resposta em blocos de 64 KB. O limite do vídeo é 500 MiB para TikTok; o YouTube é transmitido em fluxo, sem arquivo temporário, e depende da disponibilidade de um formato MP4 que já contenha áudio e vídeo juntos.
+As rotas `/youtube/search` e `/youtube/playlist` retornam JSON; a playlist é limitada a 100 itens por chamada. A resposta bem-sucedida de `/download` é a mídia binária. O servidor transmite pelo fluxo HTTP nativo, sem dividir manualmente a resposta em blocos de 64 KB. O limite do vídeo é 500 MiB para TikTok; o YouTube é transmitido em fluxo, sem arquivo temporário, e depende da disponibilidade de um formato MP4 que já contenha áudio e vídeo juntos. A rota `POST /media/figsom` aceita vídeos de até 256 MiB por padrão (`FIGSOM_MAX_INPUT_BYTES`, configurável até 500 MiB); o arquivo de entrada é gravado temporariamente em disco para o FFmpeg, sem carregar o vídeo inteiro na RAM. A saída continua limitada a 10 segundos de animação, 500 KiB para a figurinha e 2 MiB para o áudio.
 
 ### Conversão de mídia na nuvem
 
