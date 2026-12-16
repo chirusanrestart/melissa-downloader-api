@@ -817,13 +817,17 @@ async function processFigSom(req, res) {
   const inputPath = join(workDir, "input-video");
   const stickerPath = join(workDir, "sticker.webp");
   const audioPath = join(workDir, "audio.ogg");
-  const maxInputBytes = 24 * 1024 * 1024;
+  const configuredMaxInputBytes = Number.parseInt(process.env.FIGSOM_MAX_INPUT_BYTES || String(256 * 1024 * 1024), 10);
+  const maxInputBytes = Number.isSafeInteger(configuredMaxInputBytes) && configuredMaxInputBytes > 0
+    ? Math.min(configuredMaxInputBytes, 500 * 1024 * 1024)
+    : 256 * 1024 * 1024;
+  const maxInputMiB = Math.floor(maxInputBytes / (1024 * 1024));
 
   try {
     const declaredLength = Number(req.headers["content-length"] || 0);
     if (declaredLength > maxInputBytes) {
       req.resume();
-      return sendJson(res, 413, { error: "Vídeo excede o limite de 24 MiB." });
+      return sendJson(res, 413, { error: "Vídeo excede o limite de " + maxInputMiB + " MiB." });
     }
 
     let receivedBytes = 0;
@@ -831,7 +835,7 @@ async function processFigSom(req, res) {
       transform(chunk, encoding, callback) {
         receivedBytes += chunk.length;
         if (receivedBytes > maxInputBytes) {
-          const error = new Error("Vídeo excede o limite de 24 MiB.");
+          const error = new Error("Vídeo excede o limite de " + maxInputMiB + " MiB.");
           error.statusCode = 413;
           return callback(error);
         }
@@ -849,7 +853,7 @@ async function processFigSom(req, res) {
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
         finish(new Error("Tempo limite excedido ao " + label + "."));
-      }, 20_000);
+      }, 90_000);
       timer.unref?.();
 
       const finish = error => {
@@ -873,7 +877,8 @@ async function processFigSom(req, res) {
     const encodedSticker = await encodeFigSomAnimation(inputPath, stickerPath, {
       duration: videoInfo.duration,
       sourceFps: videoInfo.fps,
-      crop
+      crop,
+      maxTotalMs: 180_000
     });
     console.log(
       "[FIGSOM] Animação codificada:",
