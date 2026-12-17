@@ -30,16 +30,16 @@ async function fetchJson(fetchImpl, url, options) {
 
 export function createAIProviders({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const groqKeys = [
-    env.GROQ_API_1,
-    env.GROQ_API_2,
-    env.GROQ_API_3
+    env.groq_api_1,
+    env.groq_api_2,
+    env.groq_api_3
   ].map(value => String(value || "").trim()).filter(Boolean);
   const tavilyKey = String(env.PESQUISA_API || "").trim();
   const defaultModel = String(env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
   let nextGroqKey = 0;
 
   async function chat(messages, options = {}) {
-    if (!groqKeys.length) throw providerError("Nenhuma chave GROQ_API_1, GROQ_API_2 ou GROQ_API_3 está configurada.", 503);
+    if (!groqKeys.length) throw providerError("Nenhuma chave groq_api_1, groq_api_2 ou groq_api_3 está configurada.", 503);
     const first = nextGroqKey % groqKeys.length;
     nextGroqKey = (nextGroqKey + 1) % groqKeys.length;
     let lastError;
