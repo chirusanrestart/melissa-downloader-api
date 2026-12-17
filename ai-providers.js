@@ -91,6 +91,26 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
     throw lastError || providerError("Todas as chaves Groq falharam.");
   }
 
+  async function models() {
+    if (!groqKeys.length) throw providerError("Nenhuma chave Groq está configurada.", 503);
+    let lastError;
+    for (const key of groqKeys) {
+      try {
+        const { response, data } = await fetchJson(fetchImpl, "https://api.groq.com/openai/v1/models", {
+          method: "GET",
+          headers: { authorization: "Bearer " + key }
+        });
+        if (response.ok && Array.isArray(data.data)) return { data: data.data };
+        lastError = providerError("Não foi possível listar os modelos Groq.", 502);
+        if (![401, 403, 408, 409, 425, 429].includes(response.status) && response.status < 500) throw lastError;
+      } catch (error) {
+        lastError = error;
+        if (error.statusCode && error.statusCode !== 502) throw error;
+      }
+    }
+    throw lastError || providerError("Falha ao listar os modelos Groq.");
+  }
+
   async function search(query, options = {}) {
     if (!tavilyKey) throw providerError("A variável PESQUISA_API não está configurada.", 503);
     const { response, data } = await fetchJson(fetchImpl, TAVILY_URL, {
@@ -128,6 +148,7 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
   return {
     chat,
     search,
+    models,
     getStatus() {
       return {
         groq_keys_configured: groqKeys.length,
