@@ -74,6 +74,7 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
         return {
           model: data.model || options.model || defaultModel,
           content,
+          message: choice.message,
           usage: data.usage || null
         };
       } catch (error) {
