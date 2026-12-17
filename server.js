@@ -950,21 +950,43 @@ async function handleAIChat(req, res, providers) {
   const messages = [];
   let totalChars = 0;
   for (const item of payload.messages) {
-    if (!item || !["system", "user", "assistant"].includes(item.role) ||
-        typeof item.content !== "string" || !item.content.trim()) {
-      return sendJson(res, 400, { error: "Cada mensagem precisa de role válido e content em texto." });
+    if (!item || !["system", "user", "assistant", "tool"].includes(item.role)) {
+      return sendJson(res, 400, { error: "Cada mensagem precisa de role válido." });
     }
-    totalChars += item.content.length;
-    if (item.content.length > 12000 || totalChars > 30000) {
+    if (item.role === "tool" && typeof item.tool_call_id !== "string") {
+      return sendJson(res, 400, { error: "Mensagem tool precisa de tool_call_id." });
+    }
+    if (item.content !== null && item.content !== undefined && typeof item.content !== "string") {
+      return sendJson(res, 400, { error: "O conteúdo da mensagem precisa ser texto ou null." });
+    }
+    const content = typeof item.content === "string" ? item.content : "";
+    totalChars += content.length;
+    if (content.length > 12000 || totalChars > 30000) {
       return sendJson(res, 413, { error: "O conteúdo das mensagens excedeu o limite." });
     }
-    messages.push({ role: item.role, content: item.content });
+    const message = { role: item.role, content: item.content ?? "" };
+    if (item.name && typeof item.name === "string") message.name = item.name.slice(0, 100);
+    if (item.tool_call_id && typeof item.tool_call_id === "string") message.tool_call_id = item.tool_call_id.slice(0, 200);
+    if (item.tool_calls && item.role === "assistant" && Array.isArray(item.tool_calls)) {
+      message.tool_calls = item.tool_calls.slice(0, 8).map(call => ({
+        id: String(call.id || "").slice(0, 200),
+        type: "function",
+        function: {
+          name: String(call.function?.name || "").slice(0, 100),
+          arguments: String(call.function?.arguments || "{}").slice(0, 4000)
+        }
+      }));
+    }
+    messages.push(message);
   }
 
   const options = {};
   if (typeof payload.model === "string" && payload.model.trim()) options.model = payload.model.trim().slice(0, 120);
   if (Number.isFinite(payload.temperature)) options.temperature = Math.max(0, Math.min(2, payload.temperature));
   if (Number.isInteger(payload.max_tokens)) options.max_tokens = Math.max(1, Math.min(4096, payload.max_tokens));
+  if (Array.isArray(payload.tools)) options.tools = payload.tools.slice(0, 8);
+  if (payload.tool_choice === "auto" || payload.tool_choice === "none" || payload.tool_choice === "required") options.tool_choice = payload.tool_choice;
+  if (typeof payload.parallel_tool_calls === "boolean") options.parallel_tool_calls = payload.parallel_tool_calls;
 
   try {
     const result = await providers.chat(messages, options);
