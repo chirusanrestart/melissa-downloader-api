@@ -5,7 +5,7 @@ import { createAIProviders } from "../ai-providers.js";
 test("lists the Groq model catalog using a server-side key", async () => {
   let captured;
   const providers = createAIProviders({
-    env: { GROQ_API_1: "server-secret-1" },
+    env: { groq_api_1: "server-secret-1" },
     fetchImpl: async (url, options) => {
       captured = { url, options };
       return {
@@ -28,7 +28,7 @@ test("lists the Groq model catalog using a server-side key", async () => {
 test("tries another server-side key when the first key is rejected", async () => {
   const usedKeys = [];
   const providers = createAIProviders({
-    env: { GROQ_API_1: "rejected-key", GROQ_API_2: "working-key" },
+    env: { groq_api_1: "rejected-key", groq_api_2: "working-key" },
     fetchImpl: async (_url, options) => {
       const key = options.headers.authorization;
       usedKeys.push(key);
