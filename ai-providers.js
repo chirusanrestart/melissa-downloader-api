@@ -56,7 +56,10 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
             model: options.model || defaultModel,
             messages,
             ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
-            ...(options.max_tokens === undefined ? {} : { max_tokens: options.max_tokens })
+            ...(options.max_tokens === undefined ? {} : { max_tokens: options.max_tokens }),
+            ...(options.tools === undefined ? {} : { tools: options.tools }),
+            ...(options.tool_choice === undefined ? {} : { tool_choice: options.tool_choice }),
+            ...(options.parallel_tool_calls === undefined ? {} : { parallel_tool_calls: options.parallel_tool_calls })
           })
         });
         if (!response.ok) {
@@ -69,12 +72,15 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
           throw lastError;
         }
         const choice = data?.choices?.[0];
-        const content = choice?.message?.content;
-        if (typeof content !== "string") throw providerError("A Groq retornou uma resposta em formato inesperado.");
+        const message = choice?.message;
+        if (!message || (typeof message.content !== "string" && !Array.isArray(message.tool_calls))) {
+          throw providerError("A Groq retornou uma resposta em formato inesperado.");
+        }
+        const content = typeof message.content === "string" ? message.content : "";
         return {
           model: data.model || options.model || defaultModel,
           content,
-          message: choice.message,
+          message,
           usage: data.usage || null
         };
       } catch (error) {
