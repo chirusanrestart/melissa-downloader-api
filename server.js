@@ -14,6 +14,7 @@ import { chooseVideoScaleFormat } from "./videoscale-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
 import { createDownloadQueue } from "./download-queue.js";
 import { handleGiphyRequest, isGiphyMediaPath } from "./giphy-media.js";
+import { createAIProviders } from "./ai-providers.js";
 import {
   detectFigSomCrop,
   encodeFigSomAnimation,
@@ -127,6 +128,7 @@ async function getYouTubePlaylist(url) {
 
 const PORT = Number(process.env.PORT || 8000);
 const API_KEY = process.env.API_KEY || "";
+const aiProviders = createAIProviders();
 const MAX_BODY = 256 * 1024;
 const MAX_MEDIA_BODY = 24 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
@@ -934,6 +936,66 @@ async function processFigSom(req, res) {
     if (res.headersSent && !res.destroyed) res.destroy(error);
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function handleAIChat(req, res, providers) {
+  let payload;
+  try { payload = await readJson(req, MAX_BODY); }
+  catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+
+  if (!Array.isArray(payload.messages) || payload.messages.length < 1 || payload.messages.length > 30) {
+    return sendJson(res, 400, { error: "Informe messages com 1 a 30 mensagens." });
+  }
+  const messages = [];
+  let totalChars = 0;
+  for (const item of payload.messages) {
+    if (!item || !["system", "user", "assistant"].includes(item.role) ||
+        typeof item.content !== "string" || !item.content.trim()) {
+      return sendJson(res, 400, { error: "Cada mensagem precisa de role válido e content em texto." });
+    }
+    totalChars += item.content.length;
+    if (item.content.length > 12000 || totalChars > 30000) {
+      return sendJson(res, 413, { error: "O conteúdo das mensagens excedeu o limite." });
+    }
+    messages.push({ role: item.role, content: item.content });
+  }
+
+  const options = {};
+  if (typeof payload.model === "string" && payload.model.trim()) options.model = payload.model.trim().slice(0, 120);
+  if (Number.isFinite(payload.temperature)) options.temperature = Math.max(0, Math.min(2, payload.temperature));
+  if (Number.isInteger(payload.max_tokens)) options.max_tokens = Math.max(1, Math.min(4096, payload.max_tokens));
+
+  try {
+    const result = await providers.chat(messages, options);
+    return sendJson(res, 200, { ok: true, ...result });
+  } catch (error) {
+    return sendJson(res, error.statusCode || 502, { error: error.message || "Falha ao consultar a IA." });
+  }
+}
+
+async function handleAISearch(req, res, providers) {
+  let payload;
+  try { payload = await readJson(req, MAX_BODY); }
+  catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+
+  if (typeof payload.query !== "string" || !payload.query.trim()) {
+    return sendJson(res, 400, { error: "Informe a pesquisa no campo query." });
+  }
+  if (payload.query.length > 500) {
+    return sendJson(res, 400, { error: "A pesquisa deve ter no máximo 500 caracteres." });
+  }
+  const options = {
+    searchDepth: payload.search_depth === "advanced" ? "advanced" : "basic",
+    maxResults: Number.isInteger(payload.max_results)
+      ? Math.max(1, Math.min(10, payload.max_results))
+      : 5
+  };
+  try {
+    const result = await providers.search(payload.query.trim(), options);
+    return sendJson(res, 200, { ok: true, ...result });
+  } catch (error) {
+    return sendJson(res, error.statusCode || 502, { error: error.message || "Falha na pesquisa." });
   }
 }
 
@@ -2354,6 +2416,7 @@ const server = http.createServer(async (req, res) => {
       port: PORT,
       download_agent: downloadAgentHub.getStatus(),
       download_queue: downloadQueue.getStatus(),
+      ai_providers: aiProviders.getStatus(),
       endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /media/gifs/random", "GET /media/stickers/random", "GET /media/gifs/search?q=termo", "GET /media/stickers/search?q=termo", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
@@ -2371,7 +2434,7 @@ const server = http.createServer(async (req, res) => {
     return handleGiphyRequest(parsedRequest, res);
   }
 
-  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail", "/media/stream"].includes(pathname)) {
+  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail", "/media/stream", "/ai/chat", "/ai/search"].includes(pathname)) {
     return sendJson(res, 404, { error: "Rota não encontrada" });
   }
 
@@ -2382,6 +2445,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/media/stream") {
     return processSingleMediaStream(req, res);
   }
+  if (pathname === "/ai/chat") return handleAIChat(req, res, aiProviders);
+  if (pathname === "/ai/search") return handleAISearch(req, res, aiProviders);
   if (pathname === "/media/figsom") {
     return processFigSom(req, res);
   }
