@@ -60,7 +60,8 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
             ...(options.max_tokens === undefined ? {} : { max_tokens: options.max_tokens }),
             ...(options.tools === undefined ? {} : { tools: options.tools }),
             ...(options.tool_choice === undefined ? {} : { tool_choice: options.tool_choice }),
-            ...(options.parallel_tool_calls === undefined ? {} : { parallel_tool_calls: options.parallel_tool_calls })
+            ...(options.parallel_tool_calls === undefined ? {} : { parallel_tool_calls: options.parallel_tool_calls }),
+            ...(options.reasoning_effort === undefined ? {} : { reasoning_effort: options.reasoning_effort })
           })
         });
         if (!response.ok) {
