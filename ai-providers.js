@@ -1,4 +1,5 @@
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
 const TAVILY_URL = "https://api.tavily.com/search";
 const REQUEST_TIMEOUT_MS = 45_000;
 
@@ -111,6 +112,37 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
     throw lastError || providerError("Falha ao listar os modelos Groq.");
   }
 
+  async function listModels() {
+    if (!groqKeys.length) {
+      throw providerError("Nenhuma chave Groq está configurada no servidor.", 503);
+    }
+
+    let lastError;
+    for (const key of groqKeys) {
+      try {
+        const { response, data } = await fetchJson(fetchImpl, GROQ_MODELS_URL, {
+          method: "GET",
+          headers: { authorization: "Bearer " + key }
+        });
+        if (!response.ok) {
+          const retryable = [401, 403, 408, 409, 425, 429].includes(response.status) || response.status >= 500;
+          lastError = providerError(
+            retryable ? "Uma chave Groq não conseguiu consultar o catálogo." : "A Groq recusou a consulta do catálogo.",
+            retryable ? 502 : response.status
+          );
+          if (retryable) continue;
+          throw lastError;
+        }
+        return { data: Array.isArray(data.data) ? data.data : [] };
+      } catch (error) {
+        lastError = error;
+        if (error.statusCode && error.statusCode !== 502) throw error;
+      }
+    }
+
+    throw lastError || providerError("Não foi possível consultar os modelos Groq.");
+  }
+
   async function search(query, options = {}) {
     if (!tavilyKey) throw providerError("A variável PESQUISA_API não está configurada.", 503);
     const { response, data } = await fetchJson(fetchImpl, TAVILY_URL, {
@@ -148,6 +180,7 @@ export function createAIProviders({ env = process.env, fetchImpl = globalThis.fe
   return {
     chat,
     search,
+    listModels,
     models,
     getStatus() {
       return {
