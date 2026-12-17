@@ -79,10 +79,11 @@ A resposta é JSON com `count` e `results`, incluindo os metadados e URLs dispon
 
 O bot envia as solicitações para esta API; as chaves dos provedores ficam somente nos Secrets do servidor.
 
-- `POST /ai/chat`: envia mensagens à Groq. Cada solicitação começa pela próxima chave configurada, em rotação circular entre `GROQ_API_1`, `GROQ_API_2` e `GROQ_API_3`. Se a chave escolhida falhar por autenticação, limite ou indisponibilidade, o servidor tenta as outras chaves uma vez. O modelo padrão é `openai/gpt-oss-120b`, alterável por `GROQ_MODEL`.
+- `POST /ai/chat`: envia mensagens à Groq. Cada solicitação começa pela próxima chave configurada, em rotação circular entre `GROQ_API_1`, `GROQ_API_2` e `GROQ_API_3`. Se a chave escolhida falhar por autenticação, limite ou indisponibilidade, o servidor tenta as outras chaves uma vez. O modelo padrão é `openai/gpt-oss-120b`, alterável por `GROQ_MODEL` ou pelo modelo informado pelo bot.
+- `POST /ai/models`: consulta o catálogo de modelos ativos da Groq usando as chaves protegidas no servidor.
 - `POST /ai/search`: pesquisa na web usando Tavily, com a chave `PESQUISA_API`.
 
-Ambas as rotas exigem `X-API-Key`, usam JSON e têm limite de corpo de 256 KiB. A rota de chat recebe `messages` com `role` e `content`; opcionalmente aceita `model`, `temperature` e `max_tokens`. A pesquisa recebe `query` e, opcionalmente, `search_depth` (`basic` ou `advanced`) e `max_results` (1 a 10).
+As três rotas exigem `X-API-Key` e usam JSON. Chat e pesquisa têm limite de corpo de 256 KiB; o catálogo não exige parâmetros. A rota de chat recebe `messages` com `role` e `content`; opcionalmente aceita `model`, `temperature` e `max_tokens`. A pesquisa recebe `query` e, opcionalmente, `search_depth` (`basic` ou `advanced`) e `max_results` (1 a 10).
 
 Exemplo de chat:
 
@@ -108,7 +109,7 @@ X-API-Key: SUA_CHAVE
 {"query":"notícias recentes sobre tecnologia","max_results":5}
 ```
 
-Configure as cinco variáveis nos Secrets do Hostless. Não coloque chaves reais no Git. O endpoint de saúde informa apenas quantas chaves Groq estão configuradas e se Tavily está configurada, sem revelar valores.
+Configure `API_KEY`, `GROQ_API_1`, `GROQ_API_2`, `GROQ_API_3`, `GROQ_MODEL` e `PESQUISA_API` nos Secrets do Hostless. Não coloque chaves reais no Git. O endpoint de saúde informa apenas quantas chaves Groq estão configuradas e se Tavily está configurada, sem revelar valores.
 
 ## Executar localmente
 
