@@ -997,6 +997,7 @@ async function handleAIChat(req, res, providers) {
 }
 
 async function handleAIModels(req, res, providers) {
+  req.resume();
   try {
     const result = await providers.listModels();
     return sendJson(res, 200, { ok: true, ...result });
@@ -2448,7 +2449,7 @@ const server = http.createServer(async (req, res) => {
       download_agent: downloadAgentHub.getStatus(),
       download_queue: downloadQueue.getStatus(),
       ai_providers: aiProviders.getStatus(),
-      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /media/gifs/random", "GET /media/stickers/random", "GET /media/gifs/search?q=termo", "GET /media/stickers/search?q=termo", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
+      endpoints: ["POST /download", "POST /youtube/search", "POST /youtube/playlist", "POST /youtube/playlist/download (faixa individual)", "POST /pinterest/search", "POST /pinterest/image", "POST /pinterest/pack", "POST /media/process-pack", "POST /media/sticker", "POST /media/figsom", "POST /media/toimg", "POST /media/hd", "POST /media/togif", "POST /media/nord", "POST /media/upscale", "POST /media/wedding-card", "POST /media/thumbnail", "POST /media/stream", "GET /media/gifs/random", "GET /media/stickers/random", "GET /media/gifs/search?q=termo", "GET /media/stickers/search?q=termo", "POST /ai/chat", "POST /ai/search", "POST /ai/models", "GET /reverse-download", "WebSocket /download-agent/connect", "POST /download-agent/respond/:id"]
     });
   }
 
