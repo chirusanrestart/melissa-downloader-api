@@ -984,6 +984,7 @@ async function handleAIChat(req, res, providers) {
   if (typeof payload.model === "string" && payload.model.trim()) options.model = payload.model.trim().slice(0, 120);
   if (Number.isFinite(payload.temperature)) options.temperature = Math.max(0, Math.min(2, payload.temperature));
   if (Number.isInteger(payload.max_tokens)) options.max_tokens = Math.max(1, Math.min(4096, payload.max_tokens));
+  if (["low", "medium", "high"].includes(payload.reasoning_effort)) options.reasoning_effort = payload.reasoning_effort;
   if (Array.isArray(payload.tools)) options.tools = payload.tools.slice(0, 8);
   if (payload.tool_choice === "auto" || payload.tool_choice === "none" || payload.tool_choice === "required") options.tool_choice = payload.tool_choice;
   if (typeof payload.parallel_tool_calls === "boolean") options.parallel_tool_calls = payload.parallel_tool_calls;
