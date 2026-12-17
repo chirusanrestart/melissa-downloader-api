@@ -12,7 +12,7 @@ function jsonResponse(data, status = 200) {
 test("Groq distribui chamadas em round-robin", async () => {
   const used = [];
   const providers = createAIProviders({
-    env: { GROQ_API_1: "key-1", GROQ_API_2: "key-2", GROQ_API_3: "key-3" },
+    env: { groq_api_1: "key-1", groq_api_2: "key-2", groq_api_3: "key-3" },
     fetchImpl: async (_url, options) => {
       used.push(options.headers.authorization);
       return jsonResponse({ model: "test-model", choices: [{ message: { content: "ok" } }] });
@@ -25,7 +25,7 @@ test("Groq distribui chamadas em round-robin", async () => {
 test("Groq tenta a próxima chave quando uma chave falha", async () => {
   const used = [];
   const providers = createAIProviders({
-    env: { GROQ_API_1: "key-1", GROQ_API_2: "key-2" },
+    env: { groq_api_1: "key-1", groq_api_2: "key-2" },
     fetchImpl: async (_url, options) => {
       used.push(options.headers.authorization);
       if (options.headers.authorization === "Bearer key-1") return jsonResponse({ error: "rate limit" }, 429);
