@@ -996,6 +996,15 @@ async function handleAIChat(req, res, providers) {
   }
 }
 
+async function handleAIModels(req, res, providers) {
+  try {
+    const result = await providers.listModels();
+    return sendJson(res, 200, { ok: true, ...result });
+  } catch (error) {
+    return sendJson(res, error.statusCode || 502, { error: error.message || "Falha ao consultar os modelos Groq." });
+  }
+}
+
 async function handleAISearch(req, res, providers) {
   let payload;
   try { payload = await readJson(req, MAX_BODY); }
@@ -2456,7 +2465,7 @@ const server = http.createServer(async (req, res) => {
     return handleGiphyRequest(parsedRequest, res);
   }
 
-  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail", "/media/stream", "/ai/chat", "/ai/search"].includes(pathname)) {
+  if (req.method !== "POST" || !["/download", "/pinterest/search", "/pinterest/image", "/pinterest/pack", "/youtube/search", "/youtube/playlist", "/youtube/playlist/download", "/media/process-pack", "/media/sticker", "/media/toimg", "/media/hd", "/media/figsom", "/media/togif", "/media/nord", "/media/upscale", "/media/wedding-card", "/media/thumbnail", "/media/stream", "/ai/chat", "/ai/search", "/ai/models"].includes(pathname)) {
     return sendJson(res, 404, { error: "Rota não encontrada" });
   }
 
@@ -2469,6 +2478,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (pathname === "/ai/chat") return handleAIChat(req, res, aiProviders);
   if (pathname === "/ai/search") return handleAISearch(req, res, aiProviders);
+  if (pathname === "/ai/models") return handleAIModels(req, res, aiProviders);
   if (pathname === "/media/figsom") {
     return processFigSom(req, res);
   }
