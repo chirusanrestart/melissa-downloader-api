@@ -106,8 +106,10 @@ export function buildFigSomAnimationArgs({
     "-c:v", "libwebp",
     "-loop", "0",
     "-quality", String(profile.quality),
-    "-compression_level", "6",
-    "-method", "4",
+    // Prioridade de velocidade: 0 é o modo mais rápido do libwebp.
+    // O tamanho é controlado pelos perfis adaptativos de qualidade e resolução.
+    "-compression_level", "0",
+    "-method", "0",
     "-preset", "picture",
     "-f", "webp",
     outputPath
