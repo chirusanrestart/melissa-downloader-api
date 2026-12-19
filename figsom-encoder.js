@@ -234,7 +234,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   }
 
   const details = bestSize < Number.POSITIVE_INFINITY
-    ? `A figurinha continuou acima de 1 MB após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
+    ? `A figurinha continuou acima de 500 KiB após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
     : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`;
   throw new Error(details);
 }
