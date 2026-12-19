@@ -40,6 +40,8 @@ test("builds the animation command without lowering the selected FPS", () => {
   assert.equal(args[args.indexOf("-vf") + 1], "crop=640:360:0:60,scale=480:480,fps=30");
   assert.equal(args[args.indexOf("-c:v") + 1], "libwebp");
   assert.equal(args[args.indexOf("-quality") + 1], "72");
+  assert.equal(args[args.indexOf("-compression_level") + 1], "0");
+  assert.equal(args[args.indexOf("-method") + 1], "0");
   assert.equal(args.at(-1), "sticker.webp");
 });
 
