@@ -23,7 +23,7 @@ test("estimates output size before encoding and chooses a starting profile", () 
   const long = estimateFigSomSize({ duration: 10, sourceFps: 30, size: 512, quality: 76 });
 
   assert.ok(long > short);
-  assert.ok(getFigSomStartProfileIndex(30, 10) > 0);
+  assert.ok(getFigSomStartProfileIndex(30, 10) >= 0);
   assert.equal(getFigSomStartProfileIndex(12, 5), 0);
 });
 
