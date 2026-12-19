@@ -6,18 +6,22 @@ const execFileAsync = promisify(execFile);
 
 export const FIGSOM_MAX_BYTES = 500 * 1024;
 export const FIGSOM_MAX_DURATION = 10;
+export const FIGSOM_MAX_FPS = 30;
+const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
+const ESTIMATE_HEADROOM = 0.88;
+const MAX_ATTEMPTS = 4;
 
-const PROFILES = [
-  { size: 512, fps: 30, quality: 76 },
-  { size: 512, fps: 24, quality: 74 },
-  { size: 480, fps: 18, quality: 72 },
-  { size: 448, fps: 15, quality: 70 },
-  { size: 416, fps: 12, quality: 68 },
-  { size: 384, fps: 10, quality: 66 },
-  { size: 352, fps: 10, quality: 64 },
-  { size: 320, fps: 8, quality: 62 },
-  { size: 288, fps: 6, quality: 58 },
-  { size: 256, fps: 6, quality: 54 }
+// A tabela mantém o FPS de origem. O tamanho é ajustado primeiro por qualidade
+// e depois por resolução, nunca por redução artificial da taxa de quadros.
+const PROFILE_TABLE = [
+  { size: 512, quality: 76 },
+  { size: 512, quality: 68 },
+  { size: 480, quality: 70 },
+  { size: 448, quality: 68 },
+  { size: 416, quality: 64 },
+  { size: 384, quality: 60 },
+  { size: 352, quality: 56 },
+  { size: 320, quality: 52 }
 ];
 
 async function runFFmpeg(args, timeout = 45_000) {
@@ -29,16 +33,47 @@ async function runFFmpeg(args, timeout = 45_000) {
   });
 }
 
-export function getFigSomProfiles(sourceFps = 15) {
+function normalizeFps(sourceFps) {
   const numericFps = Number(sourceFps);
-  const safeSourceFps = Number.isFinite(numericFps) && numericFps > 0
-    ? Math.min(numericFps, 30)
+  return Number.isFinite(numericFps) && numericFps > 0
+    ? Math.min(numericFps, FIGSOM_MAX_FPS)
     : 15;
+}
 
-  return PROFILES.map(profile => ({
+function normalizeDuration(duration) {
+  const numericDuration = Number(duration);
+  return Number.isFinite(numericDuration) && numericDuration > 0
+    ? Math.min(numericDuration, FIGSOM_MAX_DURATION)
+    : FIGSOM_MAX_DURATION;
+}
+
+export function estimateFigSomSize({ duration = FIGSOM_MAX_DURATION, sourceFps = 15, size = 512, quality = 76 } = {}) {
+  const safeDuration = normalizeDuration(duration);
+  const safeFps = normalizeFps(sourceFps);
+  const safeSize = Number.isFinite(Number(size)) && Number(size) > 0 ? Number(size) : 512;
+  const safeQuality = Number.isFinite(Number(quality)) && Number(quality) > 0 ? Number(quality) : 76;
+  const qualityFactor = Math.pow(safeQuality / 76, 1.2);
+  return Math.ceil(
+    safeDuration * safeFps * safeSize * safeSize *
+    ESTIMATE_BYTES_PER_PIXEL_FRAME * qualityFactor
+  );
+}
+
+export function getFigSomProfiles(sourceFps = 15, duration = FIGSOM_MAX_DURATION) {
+  const fps = normalizeFps(sourceFps);
+  return PROFILE_TABLE.map(profile => ({
     ...profile,
-    fps: Math.max(1, Math.min(profile.fps, safeSourceFps))
+    fps,
+    estimatedBytes: estimateFigSomSize({ duration, sourceFps: fps, ...profile })
   }));
+}
+
+export function getFigSomStartProfileIndex(sourceFps = 15, duration = FIGSOM_MAX_DURATION) {
+  const profiles = getFigSomProfiles(sourceFps, duration);
+  const index = profiles.findIndex(profile =>
+    profile.estimatedBytes <= FIGSOM_MAX_BYTES * ESTIMATE_HEADROOM
+  );
+  return index < 0 ? profiles.length - 1 : index;
 }
 
 export function buildFigSomAnimationArgs({
@@ -55,14 +90,11 @@ export function buildFigSomAnimationArgs({
     throw new TypeError("Perfil de compressão da figurinha inválido.");
   }
 
-  const numericDuration = Number(duration);
-  const safeDuration = Number.isFinite(numericDuration) && numericDuration > 0
-    ? Math.min(numericDuration, FIGSOM_MAX_DURATION)
-    : FIGSOM_MAX_DURATION;
+  const safeDuration = normalizeDuration(duration);
   const filters = [
     typeof crop === "string" && crop.trim() ? crop.trim() : null,
     `scale=${profile.size}:${profile.size}`,
-    `fps=${profile.fps}`
+    `fps=${Math.min(profile.fps, FIGSOM_MAX_FPS)}`
   ].filter(Boolean).join(",");
 
   return [
@@ -99,10 +131,8 @@ export async function getFigSomVideoInfo(inputPath) {
     const duration = Number(info.format?.duration);
 
     return {
-      duration: Number.isFinite(duration) && duration > 0
-        ? Math.min(duration, FIGSOM_MAX_DURATION)
-        : FIGSOM_MAX_DURATION,
-      fps: Number.isFinite(fps) && fps > 0 ? Math.min(fps, 30) : 15
+      duration: normalizeDuration(duration),
+      fps: normalizeFps(fps)
     };
   } catch {
     return { duration: FIGSOM_MAX_DURATION, fps: 15 };
@@ -155,16 +185,14 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
     throw new TypeError("Dependências do encoder da figurinha são inválidas.");
   }
 
-  const numericDuration = Number(duration);
-  const safeDuration = Number.isFinite(numericDuration) && numericDuration > 0
-    ? Math.min(numericDuration, FIGSOM_MAX_DURATION)
-    : FIGSOM_MAX_DURATION;
+  const safeDuration = normalizeDuration(duration);
+  const profiles = getFigSomProfiles(sourceFps, safeDuration);
+  const startIndex = getFigSomStartProfileIndex(sourceFps, safeDuration);
   const numericBudget = Number(maxTotalMs);
   if (!Number.isFinite(numericBudget) || numericBudget < 1 || typeof now !== "function") {
     throw new TypeError("Orçamento de tempo do encoder inválido.");
   }
 
-  const profiles = getFigSomProfiles(sourceFps);
   const startedAt = now();
   let bestSize = Number.POSITIVE_INFINITY;
   let lastError;
@@ -172,7 +200,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
 
   await removeQuietly(removeFile, outputPath);
 
-  for (const profile of profiles) {
+  for (const profile of profiles.slice(startIndex, startIndex + MAX_ATTEMPTS)) {
     const remainingMs = numericBudget - (now() - startedAt);
     if (remainingMs <= 0) {
       timedOut = true;
@@ -186,7 +214,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
       if (Number.isFinite(size) && size > 0 && size < bestSize) bestSize = size;
 
       if (Number.isFinite(size) && size > 0 && size <= FIGSOM_MAX_BYTES - 4096) {
-        return { size, profile, duration: safeDuration };
+        return { size, profile, duration: safeDuration, estimatedBytes: profile.estimatedBytes };
       }
     } catch (error) {
       lastError = error;
@@ -204,7 +232,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   }
 
   const details = bestSize < Number.POSITIVE_INFINITY
-    ? `A figurinha continuou acima de 500 KB após compressão (${bestSize} bytes).`
+    ? `A figurinha continuou acima de 500 KiB após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
     : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`;
   throw new Error(details);
 }
