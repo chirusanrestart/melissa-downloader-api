@@ -4,7 +4,7 @@ import { stat, unlink } from "node:fs/promises";
 
 const execFileAsync = promisify(execFile);
 
-export const FIGSOM_MAX_BYTES = 1_000_000;
+export const FIGSOM_MAX_BYTES = 500 * 1024;
 export const FIGSOM_MAX_DURATION = 10;
 export const FIGSOM_MAX_FPS = 30;
 const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
