@@ -904,7 +904,7 @@ async function processFigSom(req, res) {
       stat(audioPath)
     ]);
     if (!stickerInfo.size || stickerInfo.size > FIGSOM_MAX_BYTES) {
-      throw new Error("A figurinha ficou vazia ou ultrapassou 500 KiB.");
+      throw new Error("A figurinha ficou vazia ou ultrapassou 1 MB.");
     }
     if (!audioInfo.size || audioInfo.size > 2 * 1024 * 1024) {
       throw new Error("O áudio ficou vazio ou ultrapassou 2 MiB.");
