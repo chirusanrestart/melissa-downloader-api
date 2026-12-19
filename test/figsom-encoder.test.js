@@ -47,7 +47,7 @@ test("builds the animation command without lowering the selected FPS", () => {
 
 test("uses the estimate to start at a suitable profile and retries without reducing FPS", async () => {
   const attempts = [];
-  const sizes = [1_100_000, 1_050_000, FIGSOM_MAX_BYTES - 4096];
+  const sizes = [600_000, 550_000, FIGSOM_MAX_BYTES - 4096];
   const result = await encodeFigSomAnimation("input.mp4", "sticker.webp", {
     duration: 8,
     sourceFps: 30,
@@ -71,7 +71,7 @@ test("throws a clear size error after the bounded adaptive attempts", async () =
       getSize: async () => FIGSOM_MAX_BYTES,
       removeFile: async () => {}
     }),
-    /1 MB/
+    /500 KiB/
   );
 });
 
