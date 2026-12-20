@@ -5,6 +5,7 @@ import {
   estimateFigSomSize,
   getFigSomProfiles,
   getFigSomStartProfileIndex,
+  parseFigSomFrameRate,
   buildFigSomAnimationArgs,
   encodeFigSomAnimation
 } from "../figsom-encoder.js";
@@ -16,6 +17,13 @@ test("all adaptive profiles preserve the source FPS, capped at 30", () => {
   assert.deepEqual(profiles.map(profile => profile.size), [512, 512, 480, 448, 416, 384, 352, 320]);
   assert.ok(profiles.every(profile => profile.fps === 12));
   assert.equal(getFigSomProfiles(60, 8)[0].fps, 30);
+});
+
+test("frame-rate parser uses valid rational values and rejects invalid metadata", () => {
+  assert.equal(parseFigSomFrameRate("30000/1001"), 30000 / 1001);
+  assert.equal(parseFigSomFrameRate("24/1"), 24);
+  assert.equal(parseFigSomFrameRate("0/0"), 0);
+  assert.equal(parseFigSomFrameRate("N/A"), 0);
 });
 
 test("estimates output size before encoding and chooses a starting profile", () => {
@@ -42,6 +50,7 @@ test("builds the animation command without lowering the selected FPS", () => {
   assert.equal(args[args.indexOf("-quality") + 1], "72");
   assert.equal(args[args.indexOf("-compression_level") + 1], "0");
   assert.equal(args[args.indexOf("-method") + 1], "0");
+  assert.ok(args.includes("-an"), "a faixa de vídeo não deve incorporar áudio ao WebP");
   assert.equal(args.at(-1), "sticker.webp");
 });
 
