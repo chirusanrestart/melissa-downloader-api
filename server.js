@@ -23,7 +23,8 @@ import {
 import {
   ADAPTIVE_STICKER_MAX_BYTES,
   ADAPTIVE_STICKER_METADATA_RESERVE,
-  encodeAdaptiveAnimatedSticker
+  encodeAdaptiveAnimatedSticker,
+  getAdaptiveStickerVideoInfo
 } from "./adaptive-sticker-encoder.js";
 async function convertImageWithFfmpeg(input, filter, outputArgs, extension) {
   const directory = await mkdtemp(join(tmpdir(), "media-ffmpeg-image-"));
@@ -526,7 +527,7 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
           const inputPath = join(directory, "input-media");
           const outputPath = join(directory, "sticker.webp");
           await writeFile(inputPath, input);
-          const videoInfo = await getFigSomVideoInfo(inputPath);
+          const videoInfo = await getAdaptiveStickerVideoInfo(inputPath);
           const crop = await detectFigSomCrop(inputPath);
           const encodedSticker = await encodeAdaptiveAnimatedSticker(inputPath, outputPath, {
             duration: videoInfo.duration,
