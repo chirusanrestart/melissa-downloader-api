@@ -4,15 +4,18 @@ import { stat, unlink } from "node:fs/promises";
 
 const execFileAsync = promisify(execFile);
 
+// O teto inclui o cabeçalho de 4 bytes usado no transporte WebP + OGG.
 export const FIGSOM_MAX_BYTES = 1_000_000;
+export const FIGSOM_FRAME_HEADER_BYTES = 4;
+export const FIGSOM_MAX_AUDIO_BYTES = 256_000;
 export const FIGSOM_MAX_DURATION = 10;
 export const FIGSOM_MAX_FPS = 30;
+const FIGSOM_METADATA_RESERVE_BYTES = 4_096;
 const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
 const ESTIMATE_HEADROOM = 0.88;
-const MAX_ATTEMPTS = 4;
 
-// Mantém o FPS de origem. O tamanho é ajustado primeiro por qualidade
-// e depois por resolução, sem reduzir artificialmente a taxa de quadros.
+// Mantém o FPS de origem. Primeiro reduz qualidade e resolução; o FPS só
+// é limitado pelo FPS real da origem, nunca reduzido para caber no arquivo.
 const PROFILE_TABLE = [
   { size: 512, quality: 76 },
   { size: 512, quality: 68 },
@@ -21,8 +24,30 @@ const PROFILE_TABLE = [
   { size: 416, quality: 64 },
   { size: 384, quality: 60 },
   { size: 352, quality: 56 },
-  { size: 320, quality: 52 }
+  { size: 320, quality: 52 },
+  { size: 288, quality: 50 },
+  { size: 256, quality: 48 },
+  { size: 224, quality: 46 },
+  { size: 192, quality: 44 }
 ];
+const MAX_ATTEMPTS = PROFILE_TABLE.length;
+
+export function getFigSomStickerBudget(audioBytes, totalBytes = FIGSOM_MAX_BYTES) {
+  const safeAudioBytes = Number(audioBytes);
+  if (!Number.isSafeInteger(safeAudioBytes) || safeAudioBytes < 1) {
+    throw new TypeError("O áudio da figurinha está vazio ou tem tamanho inválido.");
+  }
+  if (safeAudioBytes > FIGSOM_MAX_AUDIO_BYTES) {
+    throw new RangeError("O áudio da figurinha ultrapassou o limite de 256.000 bytes.");
+  }
+
+  const safeTotalBytes = Number(totalBytes);
+  const minimumRequired = FIGSOM_FRAME_HEADER_BYTES + safeAudioBytes + FIGSOM_METADATA_RESERVE_BYTES + 1;
+  if (!Number.isSafeInteger(safeTotalBytes) || safeTotalBytes <= minimumRequired) {
+    throw new RangeError("Não há espaço suficiente no limite total para a figurinha e o áudio.");
+  }
+  return safeTotalBytes - FIGSOM_FRAME_HEADER_BYTES - safeAudioBytes;
+}
 
 async function runFFmpeg(args, timeout = 45_000) {
   return execFileAsync("ffmpeg", args, {
@@ -78,10 +103,15 @@ export function getFigSomProfiles(sourceFps = 15, duration = FIGSOM_MAX_DURATION
   }));
 }
 
-export function getFigSomStartProfileIndex(sourceFps = 15, duration = FIGSOM_MAX_DURATION) {
+export function getFigSomStartProfileIndex(
+  sourceFps = 15,
+  duration = FIGSOM_MAX_DURATION,
+  maxBytes = FIGSOM_MAX_BYTES
+) {
   const profiles = getFigSomProfiles(sourceFps, duration);
+  const safeBudget = Math.max(1, Math.floor(Number(maxBytes) || 1) - FIGSOM_METADATA_RESERVE_BYTES);
   const index = profiles.findIndex(profile =>
-    profile.estimatedBytes <= FIGSOM_MAX_BYTES * ESTIMATE_HEADROOM
+    profile.estimatedBytes <= safeBudget * ESTIMATE_HEADROOM
   );
   return index < 0 ? profiles.length - 1 : index;
 }
@@ -187,6 +217,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   duration = FIGSOM_MAX_DURATION,
   sourceFps = 15,
   crop = null,
+  maxBytes = FIGSOM_MAX_BYTES,
   maxTotalMs = 75_000,
   now = Date.now,
   runFfmpeg = (args, timeoutMs) => runFFmpeg(args, timeoutMs),
@@ -198,8 +229,15 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   }
 
   const safeDuration = normalizeDuration(duration);
+  const numericMaxBytes = Number(maxBytes);
+  if (!Number.isSafeInteger(numericMaxBytes) ||
+      numericMaxBytes <= FIGSOM_METADATA_RESERVE_BYTES + 1 ||
+      numericMaxBytes > FIGSOM_MAX_BYTES) {
+    throw new TypeError("Orçamento de bytes do encoder de figsom inválido.");
+  }
+  const encodedBudget = numericMaxBytes - FIGSOM_METADATA_RESERVE_BYTES;
   const profiles = getFigSomProfiles(sourceFps, safeDuration);
-  const startIndex = getFigSomStartProfileIndex(sourceFps, safeDuration);
+  const startIndex = getFigSomStartProfileIndex(sourceFps, safeDuration, numericMaxBytes);
   const numericBudget = Number(maxTotalMs);
   if (!Number.isFinite(numericBudget) || numericBudget < 1 || typeof now !== "function") {
     throw new TypeError("Orçamento de tempo do encoder inválido.");
@@ -225,7 +263,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
       const size = await getSize(outputPath);
       if (Number.isFinite(size) && size > 0 && size < bestSize) bestSize = size;
 
-      if (Number.isFinite(size) && size > 0 && size <= FIGSOM_MAX_BYTES - 4096) {
+      if (Number.isFinite(size) && size > 0 && size <= encodedBudget) {
         return { size, profile, duration: safeDuration, estimatedBytes: profile.estimatedBytes };
       }
     } catch (error) {
@@ -244,7 +282,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   }
 
   const details = bestSize < Number.POSITIVE_INFINITY
-    ? `A figurinha continuou acima de 1.000.000 bytes após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
+    ? `A figurinha continuou acima do orçamento de ${numericMaxBytes.toLocaleString("pt-BR")} bytes após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
     : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`;
   throw new Error(details);
 }
