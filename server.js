@@ -531,7 +531,7 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
           const crop = await detectFigSomCrop(inputPath);
           const encodedSticker = await encodeAdaptiveAnimatedSticker(inputPath, outputPath, {
             duration: videoInfo.duration,
-            sourceFps: videoInfo.fps,
+            sourceFps: videoInfo.sourceFps,
             crop,
             maxBytes: ADAPTIVE_STICKER_MAX_BYTES - ADAPTIVE_STICKER_METADATA_RESERVE,
             maxTotalMs: 180_000
