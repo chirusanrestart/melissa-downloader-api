@@ -43,7 +43,7 @@ Instagram Reel público:
 {"url":"https://www.instagram.com/reel/C3EW2ipRfpg/"}
 ```
 
-As rotas `/youtube/search` e `/youtube/playlist` retornam JSON; a playlist é limitada a 100 itens por chamada. A resposta bem-sucedida de `/download` é a mídia binária. O servidor transmite pelo fluxo HTTP nativo, sem dividir manualmente a resposta em blocos de 64 KB. O limite do vídeo é 500 MiB para TikTok; o YouTube é transmitido em fluxo, sem arquivo temporário, e depende da disponibilidade de um formato MP4 que já contenha áudio e vídeo juntos. A rota `POST /media/figsom` aceita vídeos de até 256 MiB por padrão (`FIGSOM_MAX_INPUT_BYTES`, configurável até 500 MiB); o arquivo de entrada é gravado temporariamente em disco para o FFmpeg, sem carregar o vídeo inteiro na RAM. A saída continua limitada a 10 segundos de animação, 500 KiB para a figurinha e 2 MiB para o áudio.
+As rotas `/youtube/search` e `/youtube/playlist` retornam JSON; a playlist é limitada a 100 itens por chamada. A resposta bem-sucedida de `/download` é a mídia binária. O servidor transmite pelo fluxo HTTP nativo, sem dividir manualmente a resposta em blocos de 64 KB. O limite do vídeo é 500 MiB para TikTok; o YouTube é transmitido em fluxo, sem arquivo temporário, e depende da disponibilidade de um formato MP4 que já contenha áudio e vídeo juntos. A rota `POST /media/figsom` aceita vídeos de até 256 MiB por padrão (`FIGSOM_MAX_INPUT_BYTES`, configurável até 500 MiB); o arquivo de entrada é gravado temporariamente em disco para o FFmpeg, sem carregar o vídeo inteiro na RAM. A saída da rota `/media/figsom` aceita até 10 segundos de animação, 1.000.000 bytes para o WebP (incluindo metadados) e 2 MiB para o áudio.
 
 ### Conversão de mídia na nuvem
 
@@ -55,7 +55,7 @@ Os comandos do Chiru San Bot podem usar estas rotas autenticadas para enviar a m
 
 Na rota `POST /media/sticker`, quando `animated: true`, a API usa perfis adaptativos para tentar manter a fluidez sem ultrapassar **1.000.000 bytes na saída final** (incluindo metadados), com duração máxima de 30 segundos. A primeira tentativa considera duração e FPS de origem; depois cada WebP é medido de verdade. Se ultrapassar o orçamento, a API recalcula qualidade, resolução e FPS, priorizando preservar FPS e reduzindo o quadro quando necessário. Quando sobra orçamento, também tenta refinar o perfil para recuperar fluidez ou qualidade.
 
-A conversão mantém o limite de **30 segundos** e o enquadramento quadrado sem deformar a proporção da imagem. O processamento tem orçamento total de até 180 segundos, com tentativas individuais limitadas a 45 segundos. A rota `POST /media/figsom` continua separada, com seu encoder e limite próprios de 500 KiB para o WebP.
+A conversão mantém o limite de **30 segundos** e o enquadramento quadrado sem deformar a proporção da imagem. O processamento tem orçamento total de até 180 segundos, com tentativas individuais limitadas a 45 segundos. A rota `POST /media/figsom` continua separada, usando seu encoder adaptativo próprio e limite de 1.000.000 bytes para o WebP.
 
 **Compatibilidade:** 1.000.000 bytes é o teto configurado nesta rota para o fluxo de envio direto usado pelo bot. A documentação oficial de figurinhas animadas do WhatsApp ainda indica 500 KiB por figurinha e 10 segundos para pacotes oficiais; portanto, arquivos acima de 500 KiB não devem ser considerados compatíveis com a importação desses pacotes.
 - `POST /media/toimg`: WebP de entrada para PNG.
