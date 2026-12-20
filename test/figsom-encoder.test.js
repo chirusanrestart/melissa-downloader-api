@@ -107,3 +107,28 @@ test("stops trying profiles when the total encoding time budget expires", async 
 
   assert.equal(attempts.length, 2);
 });
+
+
+test("calculates the WebP budget from a shared 1 MB sticker-plus-audio limit", async () => {
+  const encoder = await import("../figsom-encoder.js");
+  assert.equal(encoder.FIGSOM_MAX_AUDIO_BYTES, 256_000);
+  assert.equal(encoder.getFigSomStickerBudget(20_000), 980_000);
+  assert.equal(encoder.getFigSomStickerBudget(256_000), 744_000);
+  assert.throws(() => encoder.getFigSomStickerBudget(256_001), /256\.000 bytes/);
+});
+
+test("does not accept a WebP larger than the budget left after reserving audio", async () => {
+  const attempts = [];
+  await assert.rejects(
+    encodeFigSomAnimation("input.mp4", "sticker.webp", {
+      duration: 5,
+      sourceFps: 30,
+      maxBytes: 750_000,
+      runFfmpeg: async args => { attempts.push(args); },
+      getSize: async () => 800_000,
+      removeFile: async () => {}
+    }),
+    /750\.000 bytes/
+  );
+  assert.ok(attempts.length > 0);
+});
