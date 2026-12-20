@@ -3,12 +3,24 @@ import assert from "node:assert/strict";
 import {
   ADAPTIVE_STICKER_MAX_BYTES,
   ADAPTIVE_STICKER_MAX_DURATION,
+  getAdaptiveStickerVideoInfo,
   getAdaptiveStickerProfiles,
   chooseAdaptiveStickerStartProfile,
   getAdaptiveStickerFallbackProfile,
   buildAdaptiveStickerArgs,
   encodeAdaptiveAnimatedSticker,
 } from "../adaptive-sticker-encoder.js";
+
+test("duração máxima segue o ZIP: 30 segundos", () => {
+  const args = buildAdaptiveStickerArgs({
+    inputPath: "input.mp4",
+    outputPath: "sticker.webp",
+    duration: 45,
+    profile: { size: 512, fps: 30, quality: 76 },
+  });
+  assert.equal(ADAPTIVE_STICKER_MAX_DURATION, 30);
+  assert.equal(args[args.indexOf("-t") + 1], "30");
+});
 
 test("perfis mantêm o FPS de origem até 30", () => {
   const profiles = getAdaptiveStickerProfiles(30);
@@ -21,9 +33,9 @@ test("perfis mantêm o FPS de origem até 30", () => {
 
 test("o seletor considera duração e orçamento antes da primeira codificação", () => {
   const shortIndex = chooseAdaptiveStickerStartProfile(4, ADAPTIVE_STICKER_MAX_BYTES - 4096, 30);
-  const longIndex = chooseAdaptiveStickerStartProfile(10, ADAPTIVE_STICKER_MAX_BYTES - 4096, 30);
+  const longIndex = chooseAdaptiveStickerStartProfile(30, ADAPTIVE_STICKER_MAX_BYTES - 4096, 30);
   assert.ok(shortIndex <= longIndex);
-  assert.equal(ADAPTIVE_STICKER_MAX_DURATION, 10);
+  assert.equal(ADAPTIVE_STICKER_MAX_DURATION, 30);
 });
 
 test("o fallback prefere manter FPS e reduzir resolução", () => {
@@ -46,7 +58,7 @@ test("monta o comando WebP com duração limitada e FPS selecionado", () => {
     crop: "crop=640:360:0:60",
     profile: { size: 480, fps: 30, quality: 72 },
   });
-  assert.equal(args[args.indexOf("-t") + 1], "10");
+  assert.equal(args[args.indexOf("-t") + 1], "25");
   assert.equal(args[args.indexOf("-vf") + 1], "crop=640:360:0:60,scale=480:480:force_original_aspect_ratio=increase,crop=480:480,fps=30");
   assert.equal(args[args.indexOf("-c:v") + 1], "libwebp");
   assert.equal(args[args.indexOf("-compression_level") + 1], "6");
