@@ -17,7 +17,10 @@ import { createAIProviders } from "./ai-providers.js";
 import {
   detectFigSomCrop,
   encodeFigSomAnimation,
+  FIGSOM_FRAME_HEADER_BYTES,
+  FIGSOM_MAX_AUDIO_BYTES,
   FIGSOM_MAX_BYTES,
+  getFigSomStickerBudget,
   getFigSomVideoInfo
 } from "./figsom-encoder.js";
 import {
@@ -892,12 +895,26 @@ async function processFigSom(req, res) {
       });
     });
 
+    // Extrai e mede o áudio primeiro para reservar o espaço exato antes de codificar o WebP.
+    await runFfmpeg([
+      "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
+      "-t", "5", "-vn", "-ac", "1", "-ar", "48000", "-c:a", "libopus",
+      "-b:a", "32k", "-avoid_negative_ts", "make_zero", audioPath
+    ], "extrair o áudio");
+
+    const audioInfo = await stat(audioPath);
+    if (!audioInfo.size || audioInfo.size > FIGSOM_MAX_AUDIO_BYTES) {
+      throw new Error("O áudio ficou vazio ou ultrapassou 256.000 bytes.");
+    }
+
+    const stickerBudget = getFigSomStickerBudget(audioInfo.size);
     const videoInfo = await getFigSomVideoInfo(inputPath);
     const crop = await detectFigSomCrop(inputPath);
     const encodedSticker = await encodeFigSomAnimation(inputPath, stickerPath, {
       duration: videoInfo.duration,
       sourceFps: videoInfo.fps,
       crop,
+      maxBytes: stickerBudget,
       maxTotalMs: 180_000
     });
     console.log(
@@ -905,33 +922,26 @@ async function processFigSom(req, res) {
       encodedSticker.profile.size + "px,",
       encodedSticker.profile.fps + " FPS,",
       "qualidade " + encodedSticker.profile.quality + ",",
-      encodedSticker.size + " bytes."
+      encodedSticker.size + " bytes; áudio reservado:",
+      audioInfo.size + " bytes."
     );
-
-    await runFfmpeg([
-      "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
-      "-t", "5", "-vn", "-ac", "1", "-ar", "48000", "-c:a", "libopus",
-      "-b:a", "32k", "-avoid_negative_ts", "make_zero", audioPath
-    ], "extrair o áudio");
 
     await addStickerMetadata(stickerPath, "Chiru-san-bot", "Chiru-san-bot");
 
-    const [stickerInfo, audioInfo] = await Promise.all([
-      stat(stickerPath),
-      stat(audioPath)
-    ]);
-    if (!stickerInfo.size || stickerInfo.size > FIGSOM_MAX_BYTES) {
-      throw new Error("A figurinha ficou vazia ou ultrapassou 1.000.000 bytes.");
+    const stickerInfo = await stat(stickerPath);
+    const transferBytes = FIGSOM_FRAME_HEADER_BYTES + stickerInfo.size + audioInfo.size;
+    if (!stickerInfo.size || stickerInfo.size > stickerBudget) {
+      throw new Error("O WebP ultrapassou o espaço reservado depois dos metadados.");
     }
-    if (!audioInfo.size || audioInfo.size > 2 * 1024 * 1024) {
-      throw new Error("O áudio ficou vazio ou ultrapassou 2 MiB.");
+    if (transferBytes > FIGSOM_MAX_BYTES) {
+      throw new Error("A figurinha com áudio ultrapassou o limite total de 1.000.000 bytes.");
     }
 
-    const frameHeader = Buffer.allocUnsafe(4);
+    const frameHeader = Buffer.allocUnsafe(FIGSOM_FRAME_HEADER_BYTES);
     frameHeader.writeUInt32BE(stickerInfo.size, 0);
     res.writeHead(200, {
       "content-type": "application/vnd.chiru.figsom",
-      "content-length": String(4 + stickerInfo.size + audioInfo.size),
+      "content-length": String(transferBytes),
       "x-sticker-bytes": String(stickerInfo.size),
       "x-audio-bytes": String(audioInfo.size),
       "cache-control": "no-store",
@@ -941,7 +951,7 @@ async function processFigSom(req, res) {
     await streamFileToResponse(stickerPath, res);
     await streamFileToResponse(audioPath, res);
     res.end();
-    console.log("[FIGSOM] Arquivos enviados em stream:", stickerInfo.size, "bytes WebP;", audioInfo.size, "bytes OGG.");
+    console.log("[FIGSOM] Arquivos enviados em stream:", stickerInfo.size, "bytes WebP;", audioInfo.size, "bytes OGG;", transferBytes, "bytes no total.");
   } catch (error) {
     console.error("[FIGSOM] Falha no processamento:", error.message);
     if (!res.headersSent && !res.destroyed) {
