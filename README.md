@@ -55,7 +55,7 @@ Os comandos do Chiru San Bot podem usar estas rotas autenticadas para enviar a m
 
 Na rota `POST /media/sticker`, quando `animated: true`, a API usa perfis adaptativos para tentar manter a fluidez sem ultrapassar **1.000.000 bytes na saída final** (incluindo metadados), com duração máxima de 30 segundos. A primeira tentativa considera duração e FPS de origem; depois cada WebP é medido de verdade. Se ultrapassar o orçamento, a API recalcula qualidade, resolução e FPS, priorizando preservar FPS e reduzindo o quadro quando necessário. Quando sobra orçamento, também tenta refinar o perfil para recuperar fluidez ou qualidade.
 
-A conversão mantém o limite de **10 segundos** e o enquadramento quadrado sem deformar a proporção da imagem. O processamento tem orçamento total de até 180 segundos, com tentativas individuais limitadas a 45 segundos. A rota `POST /media/figsom` continua separada, com seu encoder e limite próprios de 500 KiB para o WebP.
+A conversão mantém o limite de **30 segundos** e o enquadramento quadrado sem deformar a proporção da imagem. O processamento tem orçamento total de até 180 segundos, com tentativas individuais limitadas a 45 segundos. A rota `POST /media/figsom` continua separada, com seu encoder e limite próprios de 500 KiB para o WebP.
 
 **Compatibilidade:** 1.000.000 bytes é o teto configurado nesta rota para o fluxo de envio direto usado pelo bot. A documentação oficial de figurinhas animadas do WhatsApp ainda indica 500 KiB por figurinha e 10 segundos para pacotes oficiais; portanto, arquivos acima de 500 KiB não devem ser considerados compatíveis com a importação desses pacotes.
 - `POST /media/toimg`: WebP de entrada para PNG.
