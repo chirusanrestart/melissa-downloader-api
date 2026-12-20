@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 const execFileAsync = promisify(execFile);
 
 export const ADAPTIVE_STICKER_MAX_BYTES = 1_000_000;
-export const ADAPTIVE_STICKER_MAX_DURATION = 10;
+export const ADAPTIVE_STICKER_MAX_DURATION = 30;
 export const ADAPTIVE_STICKER_METADATA_RESERVE = 4_096;
 
 const MAX_COMPRESSION_TIME_MS = 180_000;
@@ -43,6 +43,42 @@ function normalizeDuration(value) {
   return Number.isFinite(duration) && duration > 0
     ? Math.min(duration, ADAPTIVE_STICKER_MAX_DURATION)
     : ADAPTIVE_STICKER_MAX_DURATION;
+}
+
+function parseFrameRate(value) {
+  if (typeof value !== "string" || !value.trim()) return 0;
+  const [numerator, denominator] = value.split("/").map(Number);
+  const fps = denominator ? numerator / denominator : Number(value);
+  return Number.isFinite(fps) && fps > 0 ? fps : 0;
+}
+
+export async function getAdaptiveStickerVideoInfo(inputPath) {
+  try {
+    const { stdout } = await execFileAsync("ffprobe", [
+      "-v", "error",
+      "-select_streams", "v:0",
+      "-show_entries", "format=duration:stream=avg_frame_rate,r_frame_rate",
+      "-of", "json",
+      inputPath,
+    ], { timeout: 8_000, maxBuffer: 1024 * 1024, windowsHide: true });
+
+    const info = JSON.parse(stdout);
+    const duration = Number.parseFloat(info.format?.duration);
+    const sourceFps = parseFrameRate(info.streams?.[0]?.avg_frame_rate)
+      || parseFrameRate(info.streams?.[0]?.r_frame_rate)
+      || 15;
+
+    if (Number.isFinite(duration) && duration > 0) {
+      return {
+        duration: Math.min(duration, ADAPTIVE_STICKER_MAX_DURATION),
+        sourceFps: Math.min(sourceFps, 30),
+      };
+    }
+  } catch (error) {
+    console.warn("ffprobe não identificou duração/FPS; usando valores seguros:", error.message);
+  }
+
+  return { duration: ADAPTIVE_STICKER_MAX_DURATION, sourceFps: 15 };
 }
 
 function estimateBytesPerSecond(profile, sourceFps) {
