@@ -123,7 +123,7 @@ export function getAdaptiveStickerFallbackProfile(profile, sourceFps, actualByte
   const availableQualityDrop = Math.min(maxQualityDrop, currentQuality - MIN_WEBP_QUALITY);
   const minCandidateFps = currentFps <= 6
     ? MIN_PROFILE_FPS
-    : Math.max(MIN_PROFILE_FPS, Math.ceil(currentFps * 0.5));
+    : Math.max(6, Math.ceil(currentFps * 0.5));
   const qualityDrops = [0];
 
   for (let drop = 3; drop <= availableQualityDrop; drop += 3) qualityDrops.push(drop);
@@ -184,7 +184,8 @@ export function buildAdaptiveStickerArgs({ inputPath, outputPath, duration, crop
   const safeDuration = normalizeDuration(duration);
   const filters = [
     typeof crop === "string" && crop.trim() ? crop.trim() : null,
-    `scale=${profile.size}:${profile.size}`,
+    `scale=${profile.size}:${profile.size}:force_original_aspect_ratio=increase`,
+    `crop=${profile.size}:${profile.size}`,
     `fps=${Math.min(profile.fps, 30)}`,
   ].filter(Boolean).join(",");
 
