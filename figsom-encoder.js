@@ -4,7 +4,7 @@ import { stat, unlink } from "node:fs/promises";
 
 const execFileAsync = promisify(execFile);
 
-export const FIGSOM_MAX_BYTES = 500 * 1024;
+export const FIGSOM_MAX_BYTES = 1_000_000;
 export const FIGSOM_MAX_DURATION = 10;
 export const FIGSOM_MAX_FPS = 30;
 const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
@@ -244,7 +244,7 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
   }
 
   const details = bestSize < Number.POSITIVE_INFINITY
-    ? `A figurinha continuou acima de 500 KiB após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
+    ? `A figurinha continuou acima de 1.000.000 bytes após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
     : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`;
   throw new Error(details);
 }
