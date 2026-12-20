@@ -8,7 +8,6 @@ import { mkdtemp, readdir, stat, rm, readFile, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import yts from "yt-search";
-import sharp from "sharp";
 import webp from "node-webpmux";
 import { chooseVideoScaleFormat } from "./videoscale-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
@@ -21,6 +20,37 @@ import {
   FIGSOM_MAX_BYTES,
   getFigSomVideoInfo
 } from "./figsom-encoder.js";
+async function convertImageWithFfmpeg(input, filter, outputArgs, extension) {
+  const directory = await mkdtemp(join(tmpdir(), "media-ffmpeg-image-"));
+  const inputPath = join(directory, "input-media");
+  const outputPath = join(directory, "output." + extension);
+  try {
+    await writeFile(inputPath, input);
+    await new Promise((resolve, reject) => {
+      const child = spawn("ffmpeg", [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-max_pixels", "40000000",
+        "-i", inputPath,
+        "-vf", filter,
+        "-frames:v", "1",
+        ...outputArgs,
+        outputPath
+      ], { stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      const timeout = setTimeout(() => child.kill("SIGKILL"), 90_000);
+      child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-2000); });
+      child.once("error", error => { clearTimeout(timeout); reject(error); });
+      child.once("close", code => {
+        clearTimeout(timeout);
+        code === 0 ? resolve() : reject(new Error(stderr || "FFmpeg falhou ao processar a imagem."));
+      });
+    });
+    return await readFile(outputPath);
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 
 function runYtDlpJson(args, { timeoutMs = 60_000, maxOutputBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -294,18 +324,12 @@ async function sendPinterestImage(payload, res) {
       return res.end(input);
     }
 
-    const image = sharp(input, { limitInputPixels: 40_000_000 })
-      .rotate()
-      .resize(512, 512, {
-        fit: "contain",
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-        withoutEnlargement: false
-      });
-    let output = await image.clone()
-      .webp({ quality: 80, effort: 3, smartSubsample: true })
-      .toBuffer();
+    const containFilter = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000";
+    let output = await convertImageWithFfmpeg(input, containFilter,
+      ["-c:v", "libwebp", "-quality", "80", "-compression_level", "3"], "webp");
     if (output.length > 900 * 1024) {
-      output = await image.webp({ quality: 55, effort: 4, smartSubsample: true }).toBuffer();
+      output = await convertImageWithFfmpeg(input, containFilter,
+        ["-c:v", "libwebp", "-quality", "55", "-compression_level", "4"], "webp");
     }
 
     res.writeHead(200, {
@@ -430,11 +454,13 @@ async function processStickerPack(payload, res) {
             });
           });
         } else {
-          let image = sharp(input, { limitInputPixels: 40_000_000 }).rotate().resize(512, 512, {
-            fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 }
-          });
-          let output = await image.webp({ quality: 80, effort: 3, smartSubsample: true }).toBuffer();
-          if (output.length > 900 * 1024) output = await image.webp({ quality: 55, effort: 4, smartSubsample: true }).toBuffer();
+          const containFilter = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000";
+          let output = await convertImageWithFfmpeg(input, containFilter,
+            ["-c:v", "libwebp", "-quality", "80", "-compression_level", "3"], "webp");
+          if (output.length > 900 * 1024) {
+            output = await convertImageWithFfmpeg(input, containFilter,
+              ["-c:v", "libwebp", "-quality", "55", "-compression_level", "4"], "webp");
+          }
           await writeFile(outputPath, output);
         }
         await addStickerMetadata(outputPath, packname, publisher);
@@ -517,11 +543,9 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
           await rm(directory, { recursive: true, force: true }).catch(() => {});
         }
       } else {
-        output = await sharp(input, { limitInputPixels: 40_000_000 })
-          .rotate()
-          .resize(512, 512, { fit: "cover", position: "centre" })
-          .webp({ quality: 80, effort: 3, smartSubsample: true })
-          .toBuffer();
+        output = await convertImageWithFfmpeg(input,
+          "scale=512:512:force_original_aspect_ratio=increase,crop=512:512",
+          ["-c:v", "libwebp", "-quality", "80", "-compression_level", "3"], "webp");
       }
       const packname = String(payload.packname || "Figurinhas").trim().slice(0, 128) || "Figurinhas";
       const publisher = String(payload.publisher || "Melissa").trim().slice(0, 128) || "Melissa";
@@ -532,10 +556,8 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
       contentType = "image/webp";
       filename = "sticker.webp";
     } else if (pathname === "/media/toimg") {
-      output = await sharp(input, { limitInputPixels: 40_000_000 })
-        .rotate()
-        .png({ compressionLevel: 6, adaptiveFiltering: true })
-        .toBuffer();
+      output = await convertImageWithFfmpeg(input, "null",
+        ["-c:v", "png", "-compression_level", "6"], "png");
       contentType = "image/png";
       filename = "image.png";
     } else if (pathname === "/media/upscale") {
@@ -545,32 +567,22 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
         return sendJson(res, 400, { error: "Dimensões inválidas. Limites: 1920x1080." });
       }
       const preserveAspectRatio = payload.preserveAspectRatio !== false;
-      output = await sharp(input, { limitInputPixels: 40_000_000 })
-        .rotate()
-        .resize(width, height, {
-          fit: preserveAspectRatio ? "inside" : "fill",
-          withoutEnlargement: false,
-          kernel: sharp.kernel.lanczos3
-        })
-        .jpeg({ quality: 92, mozjpeg: true })
-        .toBuffer();
+      const resizeFilter = preserveAspectRatio
+        ? `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos`
+        : `scale=${width}:${height}:flags=lanczos`;
+      output = await convertImageWithFfmpeg(input, resizeFilter,
+        ["-c:v", "mjpeg", "-q:v", "2"], "jpg");
       contentType = "image/jpeg";
       filename = "upscale.jpg";
     } else if (pathname === "/media/wedding-card") {
-      output = await sharp(input, { limitInputPixels: 40_000_000 })
-        .png({ compressionLevel: 9 })
-        .toBuffer();
+      output = await convertImageWithFfmpeg(input, "null",
+        ["-c:v", "png", "-compression_level", "9"], "png");
       contentType = "image/png";
       filename = "wedding-card.png";
     } else if (pathname === "/media/thumbnail") {
-      output = await sharp(input, { limitInputPixels: 40_000_000 })
-        .rotate()
-        .resize(252, 252, {
-          fit: "contain",
-          background: { r: 0, g: 0, b: 0, alpha: 0 }
-        })
-        .jpeg({ quality: 82, mozjpeg: true })
-        .toBuffer();
+      output = await convertImageWithFfmpeg(input,
+        "scale=252:252:force_original_aspect_ratio=decrease,pad=252:252:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+        ["-c:v", "mjpeg", "-q:v", "3"], "jpg");
       contentType = "image/jpeg";
       filename = "sticker-pack-thumbnail.jpg";
     } else if (pathname === "/media/hd") {
@@ -583,13 +595,9 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
         beauty: { contrast: 1.06, brightness: 0.012, saturation: 1.08, sharp: 0.28 }
       };
       const profile = profiles[payload.profile] || profiles.balanced;
-      output = await sharp(input, { limitInputPixels: 40_000_000 })
-        .rotate()
-        .modulate({ saturation: profile.saturation, brightness: 1 + profile.brightness })
-        .linear(profile.contrast, profile.brightness * 255)
-        .sharpen(profile.sharp)
-        .jpeg({ quality: 92, mozjpeg: true })
-        .toBuffer();
+      const hdFilter = `eq=contrast=${profile.contrast}:brightness=${profile.brightness}:saturation=${profile.saturation},unsharp=5:5:${profile.sharp}`;
+      output = await convertImageWithFfmpeg(input, hdFilter,
+        ["-c:v", "mjpeg", "-q:v", "2"], "jpg");
       contentType = "image/jpeg";
       filename = "image-hd.jpg";
     } else {
