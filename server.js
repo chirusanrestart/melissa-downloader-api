@@ -20,6 +20,11 @@ import {
   FIGSOM_MAX_BYTES,
   getFigSomVideoInfo
 } from "./figsom-encoder.js";
+import {
+  ADAPTIVE_STICKER_MAX_BYTES,
+  ADAPTIVE_STICKER_METADATA_RESERVE,
+  encodeAdaptiveAnimatedSticker
+} from "./adaptive-sticker-encoder.js";
 async function convertImageWithFfmpeg(input, filter, outputArgs, extension) {
   const directory = await mkdtemp(join(tmpdir(), "media-ffmpeg-image-"));
   const inputPath = join(directory, "input-media");
@@ -521,23 +526,22 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
           const inputPath = join(directory, "input-media");
           const outputPath = join(directory, "sticker.webp");
           await writeFile(inputPath, input);
-          await new Promise((resolve, reject) => {
-            const child = spawn("ffmpeg", [
-              "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
-              "-t", "10", "-vf",
-              "fps=10,scale=512:512:force_original_aspect_ratio=increase,crop=512:512",
-              "-an", "-loop", "0", "-c:v", "libwebp_anim", "-quality", "65",
-              "-compression_level", "4", outputPath
-            ], { stdio: ["ignore", "ignore", "pipe"] });
-            let stderr = "";
-            const timeout = setTimeout(() => child.kill("SIGKILL"), 90_000);
-            child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-2000); });
-            child.once("error", error => { clearTimeout(timeout); reject(error); });
-            child.once("close", code => {
-              clearTimeout(timeout);
-              code === 0 ? resolve() : reject(new Error(stderr || "FFmpeg falhou ao criar figurinha animada."));
-            });
+          const videoInfo = await getFigSomVideoInfo(inputPath);
+          const crop = await detectFigSomCrop(inputPath);
+          const encodedSticker = await encodeAdaptiveAnimatedSticker(inputPath, outputPath, {
+            duration: videoInfo.duration,
+            sourceFps: videoInfo.fps,
+            crop,
+            maxBytes: ADAPTIVE_STICKER_MAX_BYTES - ADAPTIVE_STICKER_METADATA_RESERVE,
+            maxTotalMs: 180_000
           });
+          console.log(
+            "[STICKER] Compressão adaptativa:",
+            encodedSticker.profile.size + "px,",
+            encodedSticker.profile.fps + " FPS,",
+            "qualidade " + encodedSticker.profile.quality + ",",
+            encodedSticker.size + " bytes."
+          );
           output = await readFile(outputPath);
         } finally {
           await rm(directory, { recursive: true, force: true }).catch(() => {});
@@ -550,8 +554,12 @@ async function processSingleMedia(payload, pathname, res, inputOverride = null) 
       const packname = String(payload.packname || "Figurinhas").trim().slice(0, 128) || "Figurinhas";
       const publisher = String(payload.publisher || "Melissa").trim().slice(0, 128) || "Melissa";
       output = await addStickerMetadataBuffer(output, packname, publisher);
-      if (!output.length || output.length > 1024 * 1024) {
-        return sendJson(res, 413, { error: "A figurinha ultrapassou 1 MiB." });
+      const maxStickerBytes = animated ? ADAPTIVE_STICKER_MAX_BYTES : 1024 * 1024;
+      if (!output.length || output.length > maxStickerBytes) {
+        const message = animated
+          ? "A figurinha animada ultrapassou 1.000.000 bytes após os metadados."
+          : "A figurinha ultrapassou 1 MiB.";
+        return sendJson(res, 413, { error: message });
       }
       contentType = "image/webp";
       filename = "sticker.webp";
