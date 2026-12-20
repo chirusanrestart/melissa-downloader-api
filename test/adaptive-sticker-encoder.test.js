@@ -47,7 +47,7 @@ test("monta o comando WebP com duração limitada e FPS selecionado", () => {
     profile: { size: 480, fps: 30, quality: 72 },
   });
   assert.equal(args[args.indexOf("-t") + 1], "10");
-  assert.equal(args[args.indexOf("-vf") + 1], "crop=640:360:0:60,scale=480:480,fps=30");
+  assert.equal(args[args.indexOf("-vf") + 1], "crop=640:360:0:60,scale=480:480:force_original_aspect_ratio=increase,crop=480:480,fps=30");
   assert.equal(args[args.indexOf("-c:v") + 1], "libwebp");
   assert.equal(args[args.indexOf("-compression_level") + 1], "6");
   assert.equal(args[args.indexOf("-method") + 1], "4");
