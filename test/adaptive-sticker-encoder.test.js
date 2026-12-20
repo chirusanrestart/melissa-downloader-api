@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   ADAPTIVE_STICKER_MAX_BYTES,
   ADAPTIVE_STICKER_MAX_DURATION,
-  getAdaptiveStickerVideoInfo,
   getAdaptiveStickerProfiles,
   chooseAdaptiveStickerStartProfile,
   getAdaptiveStickerFallbackProfile,
