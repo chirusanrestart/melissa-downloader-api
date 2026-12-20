@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: false # Hugging Face deployment disabled by project direction.
     runs-on: ubuntu-latest
     steps:
       - name: Baixar código do GitHub
