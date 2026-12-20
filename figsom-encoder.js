@@ -11,8 +11,8 @@ const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
 const ESTIMATE_HEADROOM = 0.88;
 const MAX_ATTEMPTS = 4;
 
-// A tabela mantém o FPS de origem. O tamanho é ajustado primeiro por qualidade
-// e depois por resolução, nunca por redução artificial da taxa de quadros.
+// Mantém o FPS de origem. O tamanho é ajustado primeiro por qualidade
+// e depois por resolução, sem reduzir artificialmente a taxa de quadros.
 const PROFILE_TABLE = [
   { size: 512, quality: 76 },
   { size: 512, quality: 68 },
@@ -45,6 +45,16 @@ function normalizeDuration(duration) {
   return Number.isFinite(numericDuration) && numericDuration > 0
     ? Math.min(numericDuration, FIGSOM_MAX_DURATION)
     : FIGSOM_MAX_DURATION;
+}
+
+export function parseFigSomFrameRate(value) {
+  if (typeof value !== "string" || !value.trim()) return 0;
+  const parts = value.split("/");
+  const numerator = Number(parts[0]);
+  const denominator = parts.length > 1 ? Number(parts[1]) : 1;
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return 0;
+  const fps = numerator / denominator;
+  return Number.isFinite(fps) && fps > 0 ? fps : 0;
 }
 
 export function estimateFigSomSize({ duration = FIGSOM_MAX_DURATION, sourceFps = 15, size = 512, quality = 76 } = {}) {
@@ -106,8 +116,7 @@ export function buildFigSomAnimationArgs({
     "-c:v", "libwebp",
     "-loop", "0",
     "-quality", String(profile.quality),
-    // Prioridade de velocidade: 0 é o modo mais rápido do libwebp.
-    // O tamanho é controlado pelos perfis adaptativos de qualidade e resolução.
+    // O modo rápido reduz o custo de CPU; o tamanho é ajustado pelos perfis.
     "-compression_level", "0",
     "-method", "0",
     "-preset", "picture",
@@ -127,9 +136,10 @@ export async function getFigSomVideoInfo(inputPath) {
     ], { timeout: 8_000, maxBuffer: 1024 * 1024, windowsHide: true });
 
     const info = JSON.parse(stdout);
-    const [numerator, denominator] = String(info.streams?.[0]?.avg_frame_rate || "15/1")
-      .split("/").map(Number);
-    const fps = denominator ? numerator / denominator : numerator;
+    const stream = info.streams?.[0];
+    const fps = parseFigSomFrameRate(stream?.avg_frame_rate)
+      || parseFigSomFrameRate(stream?.r_frame_rate)
+      || 15;
     const duration = Number(info.format?.duration);
 
     return {
