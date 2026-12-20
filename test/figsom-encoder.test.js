@@ -58,20 +58,19 @@ test("builds the animation command without lowering the selected FPS", () => {
   assert.equal(args.at(-1), "sticker.webp");
 });
 
-test("uses the estimate to start at a suitable profile and retries without reducing FPS", async () => {
+test("accepts a figsom sticker larger than 500 KiB without lowering source FPS", async () => {
   const attempts = [];
-  const sizes = [600_000, 550_000, FIGSOM_MAX_BYTES - 4096];
   const result = await encodeFigSomAnimation("input.mp4", "sticker.webp", {
     duration: 8,
     sourceFps: 30,
     runFfmpeg: async args => { attempts.push(args); },
-    getSize: async () => sizes.shift(),
+    getSize: async () => 950_000,
     removeFile: async () => {}
   });
 
-  assert.equal(attempts.length, 3);
+  assert.equal(attempts.length, 1);
   assert.ok(attempts.every(args => args[args.indexOf("-vf") + 1].endsWith("fps=30")));
-  assert.equal(result.size, FIGSOM_MAX_BYTES - 4096);
+  assert.equal(result.size, 950_000);
   assert.equal(result.profile.fps, 30);
   assert.equal(result.duration, 8);
 });
