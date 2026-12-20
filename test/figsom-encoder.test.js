@@ -10,6 +10,10 @@ import {
   encodeFigSomAnimation
 } from "../figsom-encoder.js";
 
+test("figsom animated stickers allow up to 1,000,000 bytes", () => {
+  assert.equal(FIGSOM_MAX_BYTES, 1_000_000);
+});
+
 test("all adaptive profiles preserve the source FPS, capped at 30", () => {
   const profiles = getFigSomProfiles(12, 8);
 
@@ -80,7 +84,7 @@ test("throws a clear size error after the bounded adaptive attempts", async () =
       getSize: async () => FIGSOM_MAX_BYTES,
       removeFile: async () => {}
     }),
-    /500 KiB/
+    /1\.000\.000 bytes/
   );
 });
 
