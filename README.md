@@ -49,11 +49,11 @@ As rotas `/youtube/search` e `/youtube/playlist` retornam JSON; a playlist é li
 
 Os comandos do Chiru San Bot podem usar estas rotas autenticadas para enviar a mídia em base64 e receber o arquivo convertido como resposta binária:
 
-- `POST /media/sticker`: imagem para figurinha WebP 512×512; com `animated: true`, usa FFmpeg para criar figurinha animada de até 10 segundos.
+- `POST /media/sticker`: imagem para figurinha WebP 512×512; com `animated: true`, usa FFmpeg para criar figurinha animada de até 30 segundos.
 
 ### Compressão adaptativa de figurinhas animadas
 
-Na rota `POST /media/sticker`, quando `animated: true`, a API usa perfis adaptativos para tentar manter a fluidez sem ultrapassar **1.000.000 bytes na saída final** (incluindo metadados). A primeira tentativa considera duração e FPS de origem; depois cada WebP é medido de verdade. Se ultrapassar o orçamento, a API recalcula qualidade, resolução e FPS, priorizando preservar FPS e reduzindo o quadro quando necessário. Quando sobra orçamento, também tenta refinar o perfil para recuperar fluidez ou qualidade.
+Na rota `POST /media/sticker`, quando `animated: true`, a API usa perfis adaptativos para tentar manter a fluidez sem ultrapassar **1.000.000 bytes na saída final** (incluindo metadados), com duração máxima de 30 segundos. A primeira tentativa considera duração e FPS de origem; depois cada WebP é medido de verdade. Se ultrapassar o orçamento, a API recalcula qualidade, resolução e FPS, priorizando preservar FPS e reduzindo o quadro quando necessário. Quando sobra orçamento, também tenta refinar o perfil para recuperar fluidez ou qualidade.
 
 A conversão mantém o limite de **10 segundos** e o enquadramento quadrado sem deformar a proporção da imagem. O processamento tem orçamento total de até 180 segundos, com tentativas individuais limitadas a 45 segundos. A rota `POST /media/figsom` continua separada, com seu encoder e limite próprios de 500 KiB para o WebP.
 
