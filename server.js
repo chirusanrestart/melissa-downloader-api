@@ -913,6 +913,7 @@ async function processFigSom(req, res) {
     const encodedSticker = await encodeFigSomAnimation(inputPath, stickerPath, {
       duration: videoInfo.duration,
       sourceFps: videoInfo.fps,
+      sourceBytes: receivedBytes,
       crop,
       maxBytes: stickerBudget,
       maxTotalMs: 180_000
