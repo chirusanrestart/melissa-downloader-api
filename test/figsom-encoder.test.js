@@ -66,7 +66,7 @@ test("builds the animation command with the animation-aware WebP encoder", () =>
   assert.equal(args[args.indexOf("-c:v") + 1], "libwebp_anim");
   assert.equal(args[args.indexOf("-quality") + 1], "72");
   assert.equal(args[args.indexOf("-preset") + 1], "picture");
-  assert.ok(!args.includes("-compression_level"));
+  assert.equal(args[args.indexOf("-compression_level") + 1], "0");
   assert.ok(!args.includes("-method"));
   assert.ok(args.includes("-an"), "a faixa de vídeo não deve incorporar áudio ao WebP");
   assert.equal(args.at(-1), "sticker.webp");
