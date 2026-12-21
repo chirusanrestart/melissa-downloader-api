@@ -11,14 +11,15 @@ export const FIGSOM_MAX_AUDIO_BYTES = 256_000;
 export const FIGSOM_MAX_DURATION = 10;
 export const FIGSOM_MAX_FPS = 30;
 const FIGSOM_METADATA_RESERVE_BYTES = 4_096;
-const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
-const ESTIMATE_HEADROOM = 0.88;
+const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.03;
+const ESTIMATE_HEADROOM = 0.98;
 
 // Mantém o FPS de origem. Primeiro reduz qualidade e resolução; o FPS só
 // é limitado pelo FPS real da origem, nunca reduzido para caber no arquivo.
 const PROFILE_TABLE = [
   { size: 512, quality: 76 },
   { size: 512, quality: 68 },
+  { size: 512, quality: 64 },
   { size: 480, quality: 70 },
   { size: 448, quality: 68 },
   { size: 416, quality: 64 },
@@ -143,12 +144,9 @@ export function buildFigSomAnimationArgs({
     "-t", String(safeDuration),
     "-vf", filters,
     "-an",
-    "-c:v", "libwebp",
+    "-c:v", "libwebp_anim",
     "-loop", "0",
     "-quality", String(profile.quality),
-    // O modo rápido reduz o custo de CPU; o tamanho é ajustado pelos perfis.
-    "-compression_level", "0",
-    "-method", "0",
     "-preset", "picture",
     "-f", "webp",
     outputPath
