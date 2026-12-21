@@ -11,6 +11,13 @@ export const FIGSOM_MAX_AUDIO_BYTES = 256_000;
 export const FIGSOM_MAX_DURATION = 10;
 export const FIGSOM_MAX_FPS = 30;
 const FIGSOM_METADATA_RESERVE_BYTES = 4_096;
+const FIGSOM_COMPRESSION_LEVEL = 4;
+const SOURCE_SIZE_QUALITY_OFFSETS = [
+  { maxBytes: 512 * 1024, offset: 0 },
+  { maxBytes: 2 * 1024 * 1024, offset: 4 },
+  { maxBytes: 8 * 1024 * 1024, offset: 8 },
+  { maxBytes: Number.POSITIVE_INFINITY, offset: 12 }
+];
 const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
 const ESTIMATE_HEADROOM = 0.88;
 
@@ -20,6 +27,7 @@ const PROFILE_TABLE = [
   { size: 512, quality: 76 },
   { size: 512, quality: 68 },
   { size: 512, quality: 64 },
+  { size: 512, quality: 62 },
   { size: 480, quality: 70 },
   { size: 448, quality: 68 },
   { size: 416, quality: 64 },
@@ -95,21 +103,39 @@ export function estimateFigSomSize({ duration = FIGSOM_MAX_DURATION, sourceFps =
   );
 }
 
-export function getFigSomProfiles(sourceFps = 15, duration = FIGSOM_MAX_DURATION) {
+function getFigSomSourceQualityOffset(sourceBytes) {
+  const numericBytes = Number(sourceBytes);
+  const safeBytes = Number.isSafeInteger(numericBytes) && numericBytes > 0 ? numericBytes : 0;
+  return SOURCE_SIZE_QUALITY_OFFSETS.find(tier => safeBytes <= tier.maxBytes)?.offset ?? 12;
+}
+
+export function getFigSomProfiles(
+  sourceFps = 15,
+  duration = FIGSOM_MAX_DURATION,
+  sourceBytes = 0
+) {
   const fps = normalizeFps(sourceFps);
-  return PROFILE_TABLE.map(profile => ({
-    ...profile,
-    fps,
-    estimatedBytes: estimateFigSomSize({ duration, sourceFps: fps, ...profile })
-  }));
+  const qualityOffset = getFigSomSourceQualityOffset(sourceBytes);
+  return PROFILE_TABLE.map(profile => {
+    const adjustedProfile = {
+      ...profile,
+      quality: Math.max(40, profile.quality - qualityOffset),
+      fps
+    };
+    return {
+      ...adjustedProfile,
+      estimatedBytes: estimateFigSomSize({ duration, sourceFps: fps, ...adjustedProfile })
+    };
+  });
 }
 
 export function getFigSomStartProfileIndex(
   sourceFps = 15,
   duration = FIGSOM_MAX_DURATION,
-  maxBytes = FIGSOM_MAX_BYTES
+  maxBytes = FIGSOM_MAX_BYTES,
+  sourceBytes = 0
 ) {
-  const profiles = getFigSomProfiles(sourceFps, duration);
+  const profiles = getFigSomProfiles(sourceFps, duration, sourceBytes);
   const safeBudget = Math.max(1, Math.floor(Number(maxBytes) || 1) - FIGSOM_METADATA_RESERVE_BYTES);
   const index = profiles.findIndex(profile =>
     profile.estimatedBytes <= safeBudget * ESTIMATE_HEADROOM
@@ -127,7 +153,8 @@ export function buildFigSomAnimationArgs({
   if (!inputPath || !outputPath) {
     throw new TypeError("Os caminhos de entrada e saída da figurinha são obrigatórios.");
   }
-  if (!profile || !Number.isFinite(profile.size) || !Number.isFinite(profile.fps) || !Number.isFinite(profile.quality)) {
+  if (!profile || !Number.isFinite(profile.size) || !Number.isFinite(profile.fps) ||
+      !Number.isFinite(profile.quality) || profile.quality <= 0 || profile.quality > 100) {
     throw new TypeError("Perfil de compressão da figurinha inválido.");
   }
 
@@ -146,9 +173,10 @@ export function buildFigSomAnimationArgs({
     "-an",
     "-c:v", "libwebp_anim",
     "-loop", "0",
+    "-lossless", "0",
     "-quality", String(profile.quality),
-    "-preset", "picture",
-    "-compression_level", "0",
+    "-preset", "none",
+    "-compression_level", String(FIGSOM_COMPRESSION_LEVEL),
     "-f", "webp",
     outputPath
   ];
@@ -215,6 +243,7 @@ async function removeQuietly(removeFile, outputPath) {
 export async function encodeFigSomAnimation(inputPath, outputPath, {
   duration = FIGSOM_MAX_DURATION,
   sourceFps = 15,
+  sourceBytes = 0,
   crop = null,
   maxBytes = FIGSOM_MAX_BYTES,
   maxTotalMs = 75_000,
@@ -235,8 +264,13 @@ export async function encodeFigSomAnimation(inputPath, outputPath, {
     throw new TypeError("Orçamento de bytes do encoder de figsom inválido.");
   }
   const encodedBudget = numericMaxBytes - FIGSOM_METADATA_RESERVE_BYTES;
-  const profiles = getFigSomProfiles(sourceFps, safeDuration);
-  const startIndex = getFigSomStartProfileIndex(sourceFps, safeDuration, numericMaxBytes);
+  const profiles = getFigSomProfiles(sourceFps, safeDuration, sourceBytes);
+  const startIndex = getFigSomStartProfileIndex(
+    sourceFps,
+    safeDuration,
+    numericMaxBytes,
+    sourceBytes
+  );
   const numericBudget = Number(maxTotalMs);
   if (!Number.isFinite(numericBudget) || numericBudget < 1 || typeof now !== "function") {
     throw new TypeError("Orçamento de tempo do encoder inválido.");
