@@ -39,17 +39,31 @@ test("estimates output size before encoding and chooses a starting profile", () 
 
   assert.ok(long > short);
   assert.ok(getFigSomStartProfileIndex(30, 10) >= 0);
+  assert.equal(getFigSomStartProfileIndex(12, 5), 0);
 });
 
-test("calibrates the starting profile for a 6.18s, 24 FPS source to retain 512px", () => {
-  const startIndex = getFigSomStartProfileIndex(24, 6.176508, 975_196);
-  const profiles = getFigSomProfiles(24, 6.176508);
+test("keeps 512px for the supplied 6.18s source by reducing quality first", async () => {
+  const attempts = [];
+  const measuredSizes = [1_104_800, 990_086, 946_118];
+  const result = await encodeFigSomAnimation("input.mp4", "sticker.webp", {
+    duration: 6.176508,
+    sourceFps: 24,
+    maxBytes: 975_196,
+    runFfmpeg: async args => { attempts.push(args); },
+    getSize: async () => measuredSizes[attempts.length - 1],
+    removeFile: async () => {}
+  });
 
-  assert.equal(startIndex, 2);
-  assert.deepEqual(
-    { size: profiles[startIndex].size, quality: profiles[startIndex].quality },
-    { size: 512, quality: 64 }
-  );
+  assert.equal(attempts.length, 3);
+  assert.deepEqual(attempts.map(args => args[args.indexOf("-vf") + 1]), [
+    "scale=512:512,fps=24",
+    "scale=512:512,fps=24",
+    "scale=512:512,fps=24"
+  ]);
+  assert.deepEqual(attempts.map(args => args[args.indexOf("-quality") + 1]), ["76", "68", "64"]);
+  assert.equal(result.size, 946_118);
+  assert.equal(result.profile.size, 512);
+  assert.equal(result.profile.quality, 64);
 });
 
 test("builds the animation command with the animation-aware WebP encoder", () => {
