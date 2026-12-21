@@ -11,8 +11,8 @@ export const FIGSOM_MAX_AUDIO_BYTES = 256_000;
 export const FIGSOM_MAX_DURATION = 10;
 export const FIGSOM_MAX_FPS = 30;
 const FIGSOM_METADATA_RESERVE_BYTES = 4_096;
-const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.03;
-const ESTIMATE_HEADROOM = 0.98;
+const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
+const ESTIMATE_HEADROOM = 0.88;
 
 // Mantém o FPS de origem. Primeiro reduz qualidade e resolução; o FPS só
 // é limitado pelo FPS real da origem, nunca reduzido para caber no arquivo.
