@@ -148,6 +148,7 @@ export function buildFigSomAnimationArgs({
     "-loop", "0",
     "-quality", String(profile.quality),
     "-preset", "picture",
+    "-compression_level", "0",
     "-f", "webp",
     outputPath
   ];
