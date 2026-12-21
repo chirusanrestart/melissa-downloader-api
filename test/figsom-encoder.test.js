@@ -14,13 +14,27 @@ test("figsom animated stickers allow up to 1,000,000 bytes", () => {
   assert.equal(FIGSOM_MAX_BYTES, 1_000_000);
 });
 
-test("all adaptive profiles preserve the source FPS, capped at 30", () => {
-  const profiles = getFigSomProfiles(12, 8);
+test("all adaptive profiles preserve source FPS, capped at 30", () => {
+  const profiles = getFigSomProfiles(12, 8, 468_736);
 
-  assert.equal(profiles.length, 12);
-  assert.deepEqual(profiles.map(profile => profile.size), [512, 512, 480, 448, 416, 384, 352, 320, 288, 256, 224, 192]);
+  assert.equal(profiles.length, 14);
+  assert.deepEqual(profiles.map(profile => profile.size), [
+    512, 512, 512, 512, 480, 448, 416, 384, 352, 320, 288, 256, 224, 192
+  ]);
+  assert.deepEqual(profiles.slice(0, 4).map(profile => profile.quality), [76, 68, 64, 62]);
   assert.ok(profiles.every(profile => profile.fps === 12));
-  assert.equal(getFigSomProfiles(60, 8)[0].fps, 30);
+  assert.equal(getFigSomProfiles(60, 8, 468_736)[0].fps, 30);
+});
+
+test("larger source videos start with progressively heavier lossy compression", () => {
+  const getQualities = sourceBytes =>
+    getFigSomProfiles(24, 6.176508, sourceBytes).slice(0, 4).map(profile => profile.quality);
+
+  assert.deepEqual(getQualities(468_736), [76, 68, 64, 62]);
+  assert.deepEqual(getQualities(800_000), [72, 64, 60, 58]);
+  assert.deepEqual(getQualities(3 * 1024 * 1024), [68, 60, 56, 54]);
+  assert.deepEqual(getQualities(12 * 1024 * 1024), [64, 56, 52, 50]);
+  assert.ok(getFigSomProfiles(24, 6, 12 * 1024 * 1024).every(profile => profile.quality > 0));
 });
 
 test("frame-rate parser uses valid rational values and rejects invalid metadata", () => {
@@ -39,7 +53,34 @@ test("estimates output size before encoding and chooses a starting profile", () 
   assert.equal(getFigSomStartProfileIndex(12, 5), 0);
 });
 
-test("builds the animation command without lowering the selected FPS", () => {
+test("keeps 512px for the supplied small source while compressing to fit the audio budget", async () => {
+  const attempts = [];
+  const measuredSizes = [1_139_460, 1_018_626, 974_132, 955_840];
+  const result = await encodeFigSomAnimation("input.mp4", "sticker.webp", {
+    duration: 6.176508,
+    sourceFps: 24,
+    sourceBytes: 468_736,
+    maxBytes: 975_196,
+    runFfmpeg: async args => { attempts.push(args); },
+    getSize: async () => measuredSizes[attempts.length - 1],
+    removeFile: async () => {}
+  });
+
+  assert.equal(attempts.length, 4);
+  assert.deepEqual(attempts.map(args => args[args.indexOf("-vf") + 1]), [
+    "scale=512:512,fps=24",
+    "scale=512:512,fps=24",
+    "scale=512:512,fps=24",
+    "scale=512:512,fps=24"
+  ]);
+  assert.deepEqual(attempts.map(args => args[args.indexOf("-quality") + 1]), ["76", "68", "64", "62"]);
+  assert.ok(attempts.every(args => args[args.indexOf("-compression_level") + 1] === "4"));
+  assert.equal(result.size, 955_840);
+  assert.equal(result.profile.size, 512);
+  assert.equal(result.profile.quality, 62);
+});
+
+test("builds the animation command with the animation-aware WebP encoder", () => {
   const args = buildFigSomAnimationArgs({
     inputPath: "input.mp4",
     outputPath: "sticker.webp",
@@ -50,10 +91,12 @@ test("builds the animation command without lowering the selected FPS", () => {
 
   assert.equal(args[args.indexOf("-t") + 1], "10");
   assert.equal(args[args.indexOf("-vf") + 1], "crop=640:360:0:60,scale=480:480,fps=30");
-  assert.equal(args[args.indexOf("-c:v") + 1], "libwebp");
+  assert.equal(args[args.indexOf("-c:v") + 1], "libwebp_anim");
   assert.equal(args[args.indexOf("-quality") + 1], "72");
-  assert.equal(args[args.indexOf("-compression_level") + 1], "0");
-  assert.equal(args[args.indexOf("-method") + 1], "0");
+  assert.equal(args[args.indexOf("-preset") + 1], "none");
+  assert.equal(args[args.indexOf("-compression_level") + 1], "4");
+  assert.ok(Number(args[args.indexOf("-quality") + 1]) > 0);
+  assert.ok(!args.includes("-method"));
   assert.ok(args.includes("-an"), "a faixa de vídeo não deve incorporar áudio ao WebP");
   assert.equal(args.at(-1), "sticker.webp");
 });
@@ -107,7 +150,6 @@ test("stops trying profiles when the total encoding time budget expires", async 
 
   assert.equal(attempts.length, 2);
 });
-
 
 test("calculates the WebP budget from a shared 1 MB sticker-plus-audio limit", async () => {
   const encoder = await import("../figsom-encoder.js");
