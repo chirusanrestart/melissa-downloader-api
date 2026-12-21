@@ -97,7 +97,7 @@ test("throws a clear size error after the bounded adaptive attempts", async () =
       getSize: async () => FIGSOM_MAX_BYTES,
       removeFile: async () => {}
     }),
-    /1\\.000\\.000 bytes/
+    /1\.000\.000 bytes/
   );
 });
 
@@ -127,7 +127,7 @@ test("calculates the WebP budget from a shared 1 MB sticker-plus-audio limit", a
   assert.equal(encoder.FIGSOM_MAX_AUDIO_BYTES, 256_000);
   assert.equal(encoder.getFigSomStickerBudget(20_000), 979_996);
   assert.equal(encoder.getFigSomStickerBudget(256_000), 743_996);
-  assert.throws(() => encoder.getFigSomStickerBudget(256_001), /256\\.000 bytes/);
+  assert.throws(() => encoder.getFigSomStickerBudget(256_001), /256\.000 bytes/);
 });
 
 test("does not accept a WebP larger than the budget left after reserving audio", async () => {
@@ -141,7 +141,7 @@ test("does not accept a WebP larger than the budget left after reserving audio",
       getSize: async () => 800_000,
       removeFile: async () => {}
     }),
-    /750\\.000 bytes/
+    /750\.000 bytes/
   );
   assert.ok(attempts.length > 0);
 });
