@@ -14,11 +14,14 @@ test("figsom animated stickers allow up to 1,000,000 bytes", () => {
   assert.equal(FIGSOM_MAX_BYTES, 1_000_000);
 });
 
-test("all adaptive profiles preserve the source FPS, capped at 30", () => {
+test("all adaptive profiles preserve source FPS, capped at 30", () => {
   const profiles = getFigSomProfiles(12, 8);
 
-  assert.equal(profiles.length, 12);
-  assert.deepEqual(profiles.map(profile => profile.size), [512, 512, 480, 448, 416, 384, 352, 320, 288, 256, 224, 192]);
+  assert.equal(profiles.length, 13);
+  assert.deepEqual(profiles.map(profile => profile.size), [
+    512, 512, 512, 480, 448, 416, 384, 352, 320, 288, 256, 224, 192
+  ]);
+  assert.deepEqual(profiles.slice(0, 3).map(profile => profile.quality), [76, 68, 64]);
   assert.ok(profiles.every(profile => profile.fps === 12));
   assert.equal(getFigSomProfiles(60, 8)[0].fps, 30);
 });
@@ -36,10 +39,20 @@ test("estimates output size before encoding and chooses a starting profile", () 
 
   assert.ok(long > short);
   assert.ok(getFigSomStartProfileIndex(30, 10) >= 0);
-  assert.equal(getFigSomStartProfileIndex(12, 5), 0);
 });
 
-test("builds the animation command without lowering the selected FPS", () => {
+test("calibrates the starting profile for a 6.18s, 24 FPS source to retain 512px", () => {
+  const startIndex = getFigSomStartProfileIndex(24, 6.176508, 975_196);
+  const profiles = getFigSomProfiles(24, 6.176508);
+
+  assert.equal(startIndex, 2);
+  assert.deepEqual(
+    { size: profiles[startIndex].size, quality: profiles[startIndex].quality },
+    { size: 512, quality: 64 }
+  );
+});
+
+test("builds the animation command with the animation-aware WebP encoder", () => {
   const args = buildFigSomAnimationArgs({
     inputPath: "input.mp4",
     outputPath: "sticker.webp",
@@ -50,10 +63,11 @@ test("builds the animation command without lowering the selected FPS", () => {
 
   assert.equal(args[args.indexOf("-t") + 1], "10");
   assert.equal(args[args.indexOf("-vf") + 1], "crop=640:360:0:60,scale=480:480,fps=30");
-  assert.equal(args[args.indexOf("-c:v") + 1], "libwebp");
+  assert.equal(args[args.indexOf("-c:v") + 1], "libwebp_anim");
   assert.equal(args[args.indexOf("-quality") + 1], "72");
-  assert.equal(args[args.indexOf("-compression_level") + 1], "0");
-  assert.equal(args[args.indexOf("-method") + 1], "0");
+  assert.equal(args[args.indexOf("-preset") + 1], "picture");
+  assert.ok(!args.includes("-compression_level"));
+  assert.ok(!args.includes("-method"));
   assert.ok(args.includes("-an"), "a faixa de vídeo não deve incorporar áudio ao WebP");
   assert.equal(args.at(-1), "sticker.webp");
 });
@@ -83,7 +97,7 @@ test("throws a clear size error after the bounded adaptive attempts", async () =
       getSize: async () => FIGSOM_MAX_BYTES,
       removeFile: async () => {}
     }),
-    /1\.000\.000 bytes/
+    /1\\.000\\.000 bytes/
   );
 });
 
@@ -108,13 +122,12 @@ test("stops trying profiles when the total encoding time budget expires", async 
   assert.equal(attempts.length, 2);
 });
 
-
 test("calculates the WebP budget from a shared 1 MB sticker-plus-audio limit", async () => {
   const encoder = await import("../figsom-encoder.js");
   assert.equal(encoder.FIGSOM_MAX_AUDIO_BYTES, 256_000);
   assert.equal(encoder.getFigSomStickerBudget(20_000), 979_996);
   assert.equal(encoder.getFigSomStickerBudget(256_000), 743_996);
-  assert.throws(() => encoder.getFigSomStickerBudget(256_001), /256\.000 bytes/);
+  assert.throws(() => encoder.getFigSomStickerBudget(256_001), /256\\.000 bytes/);
 });
 
 test("does not accept a WebP larger than the budget left after reserving audio", async () => {
@@ -128,7 +141,7 @@ test("does not accept a WebP larger than the budget left after reserving audio",
       getSize: async () => 800_000,
       removeFile: async () => {}
     }),
-    /750\.000 bytes/
+    /750\\.000 bytes/
   );
   assert.ok(attempts.length > 0);
 });
