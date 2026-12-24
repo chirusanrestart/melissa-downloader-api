@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout official Termux package recipes
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: termux/termux-packages
           ref: master
@@ -82,7 +82,7 @@ jobs:
           echo "Ruby $version package successfully built for Termux ARM."
 
       - name: Upload ARMv7 package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ruby-termux-armv7
           path: ${{ runner.temp }}/ruby-armv7-artifact/*
