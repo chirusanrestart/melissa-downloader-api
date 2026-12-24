@@ -1,0 +1,90 @@
+name: Test Pinterest Ruby ARMv7 (Termux)
+
+on:
+  push:
+    branches:
+      - test/pinterest-dl-ruby-armv7
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ruby-armv7:
+    name: Build Termux Ruby for 32-bit ARM
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout official Termux package recipes
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: master
+          path: termux-packages
+
+      - name: Build Ruby for Android ARMv7
+        working-directory: termux-packages
+        env:
+          CI: "true"
+          CONTAINER_NAME: termux-ruby-armv7
+        run: |
+          ./scripts/run-docker.sh ./build-package.sh -a arm -I ruby
+
+      - name: Verify the generated package and ELF architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mapfile -t packages < <(find termux-packages -type f -name 'ruby_*.deb' -print)
+          if [ "${#packages[@]}" -ne 1 ]; then
+            printf 'Expected exactly one Ruby package, found %s\n' "${#packages[@]}"
+            find termux-packages -type f -name '*.deb' -print
+            exit 1
+          fi
+
+          package="${packages[0]}"
+          architecture="$(dpkg-deb -f "$package" Architecture)"
+          version="$(dpkg-deb -f "$package" Version)"
+
+          if [ "$architecture" != "arm" ]; then
+            echo "Unexpected Debian architecture: $architecture"
+            exit 1
+          fi
+
+          extracted="$RUNNER_TEMP/ruby-armv7-root"
+          mkdir -p "$extracted"
+          dpkg-deb -x "$package" "$extracted"
+
+          ruby_bin="$(find "$extracted" -type f -name ruby -print -quit)"
+          if [ -z "$ruby_bin" ]; then
+            echo "Ruby executable not found in package"
+            exit 1
+          fi
+
+          header="$(readelf -h "$ruby_bin")"
+          printf '%s\n' "$header"
+          grep -q 'Class:.*ELF32' <<< "$header"
+          grep -q 'Machine:.*ARM' <<< "$header"
+
+          mkdir -p "$RUNNER_TEMP/ruby-armv7-artifact"
+          cp "$package" "$RUNNER_TEMP/ruby-armv7-artifact/"
+          {
+            echo "package=ruby"
+            echo "version=$version"
+            echo "debian_architecture=$architecture"
+            echo "elf_class=ELF32"
+            echo "elf_machine=ARM"
+            echo "termux_packages_commit=$(git -C termux-packages rev-parse HEAD)"
+            echo "target=Termux Android 32-bit ARM (arm)"
+          } > "$RUNNER_TEMP/ruby-armv7-artifact/build-info.txt"
+
+          echo "Ruby $version package successfully built for Termux ARM."
+
+      - name: Upload ARMv7 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruby-termux-armv7
+          path: ${{ runner.temp }}/ruby-armv7-artifact/*
+          if-no-files-found: error
+          retention-days: 14
