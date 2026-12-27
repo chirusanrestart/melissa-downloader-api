@@ -67,7 +67,7 @@ test("yt-dlp prioriza H.264/AAC antes dos fallbacks MP4 genéricos", () => {
   const selector = getYtDlpVideoFormatSelector("instagram");
   assert.ok(selector.startsWith("best[ext=mp4][vcodec^=avc1][acodec^=mp4a]"));
   assert.ok(selector.includes("best[ext=mp4][vcodec^=avc1]"));
-  assert.ok(selector.endsWith("best[ext=mp4][vcodec!=none][acodec!=none]/best[ext=mp4]/best"));
+  assert.ok(selector.endsWith("best[ext=mp4][vcodec!=none][acodec!=none]"));
 });
 
 test("YouTube mantém formato 18 como primeira opção e depois tenta H.264/AAC", () => {

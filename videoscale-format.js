@@ -64,7 +64,7 @@ export function chooseVideoScaleFormat(payload, mode) {
 export function getYtDlpVideoFormatSelector(platform = "youtube") {
   const h264Aac = "best[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
   const h264 = "best[ext=mp4][vcodec^=avc1]";
-  const compatibleFallback = "best[ext=mp4][vcodec!=none][acodec!=none]/best[ext=mp4]/best";
+  const compatibleFallback = "best[ext=mp4][vcodec!=none][acodec!=none]";
   return platform === "youtube"
     ? `18/${h264Aac}/${h264}/${compatibleFallback}`
     : `${h264Aac}/${h264}/${compatibleFallback}`;
