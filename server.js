@@ -1287,7 +1287,7 @@ async function streamTikTokWithYtDlp(videoUrl, req, res, signal) {
         "--js-runtimes", "node", "--remote-components", "ejs:github",
         ...attempt.args,
         "--max-filesize", "500M",
-        "-f", "best[ext=mp4]/best",
+        "-f", "b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/best[ext=mp4]/best",
         "-o", "-",
         "--", videoUrl
       ];
@@ -1658,7 +1658,7 @@ async function streamYouTubeMergedFallback(videoUrl, res, metadata) {
     "--no-playlist", "--no-warnings", "--no-progress",
     "--js-runtimes", "node", "--remote-components", "ejs:github",
     "--max-filesize", "500M",
-    "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]",
+    "-f", "bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a][acodec^=mp4a]/bv[ext=mp4]+ba[ext=m4a]/best[ext=mp4]",
     "--merge-output-format", "mp4",
     "-o", join(directory, "video.%(ext)s"),
     "--", videoUrl
@@ -2109,7 +2109,7 @@ async function streamYouTube(videoUrl, req, res, mode = "video", platform = "you
   // costuma ser MP4 com áudio+vídeo em um único fluxo, adequado para streaming.
   // Mantemos um fallback combinado para vídeos em que o formato 18 não existe.
   const outputFormat = isInstagram
-    ? "best[ext=mp4]/best"
+    ? "b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/best[ext=mp4]/best"
     : isAudio
       ? "bestaudio[ext=m4a]/best[ext=m4a][acodec!=none]"
       : "18/best[ext=mp4][vcodec!=none][acodec!=none]";
