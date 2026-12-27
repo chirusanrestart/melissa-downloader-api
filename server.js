@@ -2112,7 +2112,7 @@ async function streamYouTube(videoUrl, req, res, mode = "video", platform = "you
     ? "b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/best[ext=mp4]/best"
     : isAudio
       ? "bestaudio[ext=m4a]/best[ext=m4a][acodec!=none]"
-      : "18/best[ext=mp4][vcodec!=none][acodec!=none]";
+      : "b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/18/best[ext=mp4][vcodec!=none][acodec!=none]/best";
   const outputType = isAudio ? "audio/mp4" : "video/mp4";
   const outputName = isInstagram ? "instagram-video.mp4" : isAudio ? "audio.m4a" : "video.mp4";
   const args = [
