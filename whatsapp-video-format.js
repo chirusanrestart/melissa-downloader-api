@@ -12,4 +12,4 @@ export const YOUTUBE_MERGED_VIDEO_FORMAT =
 // TikTok yt-dlp fallback: require H.264 + AAC in a single MP4 when possible,
 // otherwise merge H.264 video with AAC audio.
 export const TIKTOK_VIDEO_FORMAT =
-  "best[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]";
+  "best[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
