@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import yts from "yt-search";
 import webp from "node-webpmux";
-import { chooseVideoScaleFormat } from "./videoscale-format.js";
+import { chooseVideoScaleFormat, getYtDlpVideoFormatSelector } from "./videoscale-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
 import { createDownloadQueue } from "./download-queue.js";
 import { handleGiphyRequest, isGiphyMediaPath } from "./giphy-media.js";
@@ -1287,7 +1287,7 @@ async function streamTikTokWithYtDlp(videoUrl, req, res, signal) {
         "--js-runtimes", "node", "--remote-components", "ejs:github",
         ...attempt.args,
         "--max-filesize", "500M",
-        "-f", "best[ext=mp4]/best",
+        "-f", getYtDlpVideoFormatSelector("tiktok"),
         "-o", "-",
         "--", videoUrl
       ];
@@ -1658,7 +1658,7 @@ async function streamYouTubeMergedFallback(videoUrl, res, metadata) {
     "--no-playlist", "--no-warnings", "--no-progress",
     "--js-runtimes", "node", "--remote-components", "ejs:github",
     "--max-filesize", "500M",
-    "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]",
+    "-f", "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/bestvideo[ext=mp4][vcodec^=avc1]+bestaudio/bestvideo+bestaudio/best[ext=mp4]",
     "--merge-output-format", "mp4",
     "-o", join(directory, "video.%(ext)s"),
     "--", videoUrl
@@ -2108,11 +2108,9 @@ async function streamYouTube(videoUrl, req, res, mode = "video", platform = "you
   // O YouTube nem sempre oferece um formato combinado moderno; o formato 18
   // costuma ser MP4 com áudio+vídeo em um único fluxo, adequado para streaming.
   // Mantemos um fallback combinado para vídeos em que o formato 18 não existe.
-  const outputFormat = isInstagram
-    ? "best[ext=mp4]/best"
-    : isAudio
-      ? "bestaudio[ext=m4a]/best[ext=m4a][acodec!=none]"
-      : "18/best[ext=mp4][vcodec!=none][acodec!=none]";
+  const outputFormat = isAudio
+    ? "bestaudio[ext=m4a]/best[ext=m4a][acodec!=none]"
+    : getYtDlpVideoFormatSelector(platform);
   const outputType = isAudio ? "audio/mp4" : "video/mp4";
   const outputName = isInstagram ? "instagram-video.mp4" : isAudio ? "audio.m4a" : "video.mp4";
   const args = [
