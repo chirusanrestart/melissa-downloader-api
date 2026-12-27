@@ -22,5 +22,6 @@ test("YouTube merged fallback requires H.264 video and AAC audio", () => {
 test("TikTok yt-dlp fallback requires H.264 video and AAC audio", () => {
   assert.match(TIKTOK_VIDEO_FORMAT, /vcodec\^=avc1/);
   assert.match(TIKTOK_VIDEO_FORMAT, /acodec\^=mp4a/);
-  assert.doesNotMatch(TIKTOK_VIDEO_FORMAT, /best\[ext=mp4\]\/best$/);
+  assert.match(TIKTOK_VIDEO_FORMAT, /^best\[ext=mp4\]\[vcodec\^=avc1\]\[acodec\^=mp4a\]$/);
+  assert.doesNotMatch(TIKTOK_VIDEO_FORMAT, /\+/);
 });
