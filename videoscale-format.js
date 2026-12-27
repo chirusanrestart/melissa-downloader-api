@@ -45,9 +45,27 @@ export function chooseVideoScaleFormat(payload, mode) {
     if (mode === "audio") {
       return (aHeight || Number.MAX_SAFE_INTEGER) - (bHeight || Number.MAX_SAFE_INTEGER);
     }
-    const aScore = (aExt === "mp4" ? 20 : 0) + aHeight / 10000;
-    const bScore = (bExt === "mp4" ? 20 : 0) + bHeight / 10000;
+    const videoCodec = item => codec(item, ["vcodec", "video_codec", "videoCodec"]);
+    const audioCodec = item => codec(item, ["acodec", "audio_codec", "audioCodec"]);
+    const compatibilityScore = item => {
+      const video = videoCodec(item);
+      const audio = audioCodec(item);
+      const h264 = video === "h264" || video.startsWith("avc1");
+      const aac = audio === "aac" || audio.startsWith("mp4a");
+      return (h264 ? 10_000 : 0) + (aac ? 2_000 : 0);
+    };
+    const aScore = compatibilityScore(a) + (aExt === "mp4" ? 20 : 0) + aHeight / 10000;
+    const bScore = compatibilityScore(b) + (bExt === "mp4" ? 20 : 0) + bHeight / 10000;
     return bScore - aScore;
   });
   return formatId(candidates[0]);
+}
+
+export function getYtDlpVideoFormatSelector(platform = "youtube") {
+  const h264Aac = "best[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
+  const h264 = "best[ext=mp4][vcodec^=avc1]";
+  const compatibleFallback = "best[ext=mp4][vcodec!=none][acodec!=none]";
+  return platform === "youtube"
+    ? `18/${h264Aac}/${h264}/${compatibleFallback}`
+    : `${h264Aac}/${h264}/${compatibleFallback}`;
 }
