@@ -10,6 +10,7 @@ import { join } from "node:path";
 import yts from "yt-search";
 import webp from "node-webpmux";
 import { chooseVideoScaleFormat } from "./videoscale-format.js";
+import { YOUTUBE_VIDEO_FORMAT, YOUTUBE_MERGED_VIDEO_FORMAT, TIKTOK_VIDEO_FORMAT } from "./whatsapp-video-format.js";
 import { createDownloadAgentHub } from "./download-agent-hub.js";
 import { createDownloadQueue } from "./download-queue.js";
 import { handleGiphyRequest, isGiphyMediaPath } from "./giphy-media.js";
@@ -1287,7 +1288,7 @@ async function streamTikTokWithYtDlp(videoUrl, req, res, signal) {
         "--js-runtimes", "node", "--remote-components", "ejs:github",
         ...attempt.args,
         "--max-filesize", "500M",
-        "-f", "best[ext=mp4]/best",
+        "-f", TIKTOK_VIDEO_FORMAT,
         "-o", "-",
         "--", videoUrl
       ];
@@ -1658,7 +1659,7 @@ async function streamYouTubeMergedFallback(videoUrl, res, metadata) {
     "--no-playlist", "--no-warnings", "--no-progress",
     "--js-runtimes", "node", "--remote-components", "ejs:github",
     "--max-filesize", "500M",
-    "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]",
+    "-f", YOUTUBE_MERGED_VIDEO_FORMAT,
     "--merge-output-format", "mp4",
     "-o", join(directory, "video.%(ext)s"),
     "--", videoUrl
@@ -2092,7 +2093,7 @@ async function streamViaSaveApi(videoUrl, req, res, mode = "video") {
 }
 
 async function streamYouTube(videoUrl, req, res, mode = "video", platform = "youtube", useImpersonation = false) {
-  if (platform === "youtube" && !useImpersonation && SAVEAPI_API_KEY && !res.headersSent && !res.destroyed) {
+  if (platform === "youtube" && mode === "audio" && !useImpersonation && SAVEAPI_API_KEY && !res.headersSent && !res.destroyed) {
     try {
       if (await streamViaSaveApi(videoUrl, req, res, mode)) return;
     } catch (error) {
@@ -2112,7 +2113,7 @@ async function streamYouTube(videoUrl, req, res, mode = "video", platform = "you
     ? "best[ext=mp4]/best"
     : isAudio
       ? "bestaudio[ext=m4a]/best[ext=m4a][acodec!=none]"
-      : "18/best[ext=mp4][vcodec!=none][acodec!=none]";
+      : YOUTUBE_VIDEO_FORMAT;
   const outputType = isAudio ? "audio/mp4" : "video/mp4";
   const outputName = isInstagram ? "instagram-video.mp4" : isAudio ? "audio.m4a" : "video.mp4";
   const args = [

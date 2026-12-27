@@ -18,4 +18,5 @@ jobs:
       - run: node --check download-queue.js
       - run: node --check figsom-encoder.js
       - run: node --check videoscale-format.js
+      - run: node --check whatsapp-video-format.js
       - run: npm test
